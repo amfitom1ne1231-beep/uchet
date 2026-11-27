@@ -344,44 +344,78 @@ function chunkSplit(s,chunk){
   s.workerIds.forEach(id=>{ out.w[id]=(out.w[id]||0)+chunk*(Number(workerShare(s,id))||0)/T; });
   return out;
 }
-// куда оплата ушла на самом деле (payments.dest): пусто — по долям смены; 'workers' — всё забрали операторы
-// (между собой — по своим долям в смене); 'kassa' — всё отдали кассе
-function chunkActual(s,chunk,dest){
-  const exp=chunkSplit(s,chunk); if(!dest) return exp;
-  const out={kassa:0,w:{}}, ws=Object.keys(exp.w), sum=ws.reduce((a,k)=>a+exp.w[k],0);
-  if(dest==='kassa' || !ws.length){ out.kassa=chunk; ws.forEach(k=>out.w[k]=0); return out; }
-  ws.forEach(k=>out.w[k]=sum>0?chunk*exp.w[k]/sum:chunk/ws.length);
+// ---- Кому ушли деньги (payments.dest) ----
+// Пусто — по долям смены. 'workers' — оплата закрыла только долю операторов, 'kassa' — только долю кассы:
+// вторая доля остаётся долгом человека. У куска раскладки (alloc) поле w — сколько из него ушло операторам.
+const rwOf=s=>{ const T=Number(s.total)||0; return T>0?Math.min(1,Math.max(0,1-(Number(s.kassa)||0)/T)):0.5; };
+const r2c=v=>Math.round(v*100+1e-6)/100;
+// долг человека за смену по частям: сколько нужно операторам и кассе, сколько отдал, сколько осталось (как sc_paid_w в базе)
+function linkParts(s,l){
+  const amount=Number(l.amount)||0, paid=Math.min(Number(l.paidAmt)||0,amount), rw=rwOf(s);
+  const needW=r2c(amount*rw), needK=r2c(amount-needW);
+  let a=0, w=0;
+  (S.payments||[]).forEach(function(p){ if(p.undone_at||p.customer_id!==l.id) return;
+    (p.alloc||[]).forEach(function(x){ if(x.shift_id!==s.id) return; const am=Number(x.amount)||0; a+=am; w+=Math.min(am,x.w!=null?Number(x.w):am*rw); }); });
+  w+=Math.max(0,paid-a)*rw;
+  const paidW=r2c(Math.min(Math.max(w,paid-needK,0),needW,paid)), paidK=r2c(paid-paidW);
+  return {rw:rw,needW:needW,needK:needK,paidW:paidW,paidK:paidK,dueW:Math.max(0,r2c(needW-paidW)),dueK:Math.max(0,r2c(needK-paidK))};
+}
+// сколько можно взять с долга за смену при таком «кому»
+function destCap(s,l,dest){ const d=due(l); if(!dest) return d; const p=linkParts(s,l), w=Math.min(d,p.dueW); return dest==='workers'?w:Math.max(0,r2c(d-w)); }
+// кусок оплаты v по долгу человека за смену: сколько кассе и сколько каждому оператору
+function chunkParts(s,l,v,dest){
+  const out={kassa:0,w:{}}, d=due(l); if(!(v>0)) return out;
+  const p=linkParts(s,l), remW=Math.min(d,p.dueW), tw=dest==='workers'?v:dest==='kassa'?0:(d>0?v*remW/d:0);
+  return splitWK(s,v-tw,tw);
+}
+// k — кассе, w — операторам (между собой по их долям в смене)
+function splitWK(s,k,w){
+  const out={kassa:k,w:{}}, ids=s.workerIds||[], sum=ids.reduce((a,id)=>a+(Number(workerShare(s,id))||0),0);
+  ids.forEach(id=>{ out.w[id]=(out.w[id]||0)+(sum>0?w*(Number(workerShare(s,id))||0)/sum:w/ids.length); });
+  if(!ids.length) out.kassa+=w;
   return out;
 }
-// оплата целиком: как должна была разойтись (exp) и как разошлась (act)
+// записанная оплата: кому сколько ушло
 function paySplit(p){
-  const exp={kassa:0,w:{}}, act={kassa:0,w:{}};
-  (p.alloc||[]).forEach(function(a){ const s=S.shifts.find(x=>x.id===a.shift_id); if(!s) return;
-    addSplit(exp,chunkSplit(s,Number(a.amount)||0)); addSplit(act,chunkActual(s,Number(a.amount)||0,p.dest||null)); });
-  return {exp:exp, act:act};
-}
-// кто кому остался должен из-за оплат «не по долям»: kassa > 0 — кассе недодано, w[id] > 0 — у оператора лишние
-function destBalance(){
-  const r=v=>Math.round(v*100)/100, out={kassa:0,w:{},pays:[]};
-  (S.payments||[]).filter(p=>!p.undone_at&&p.dest).forEach(function(p){ const x=paySplit(p); out.pays.push(p);
-    out.kassa+=x.exp.kassa-x.act.kassa;
-    Object.keys(x.act.w).forEach(k=>out.w[k]=(out.w[k]||0)+x.act.w[k]-(x.exp.w[k]||0)); });
-  out.kassa=r(out.kassa); Object.keys(out.w).forEach(k=>out.w[k]=r(out.w[k]));
-  out.any=Math.abs(out.kassa)>0.004||Object.values(out.w).some(v=>Math.abs(v)>0.004);
+  const out={kassa:0,w:{}};
+  (p.alloc||[]).forEach(function(x){ const s=S.shifts.find(z=>z.id===x.shift_id); if(!s) return;
+    const am=Number(x.amount)||0, w=Math.min(am,x.w!=null?Number(x.w):am*rwOf(s)); addSplit(out,splitWK(s,am-w,w)); });
   return out;
+}
+// кому человек недодал из-за оплат «не по долям»: kassa > 0 — кассе недодано, < 0 — операторам; by — по людям
+function partsBalance(){
+  const by={}; let total=0;
+  S.shifts.forEach(function(s){ const rw=rwOf(s); if(rw<=0||rw>=1) return;
+    (s.custLinks||[]).forEach(function(l){ if(!((Number(l.paidAmt)||0)>0.004)) return; const p=linkParts(s,l), lag=p.paidW*(1-rw)/rw-p.paidK;
+      if(Math.abs(lag)<0.02) return; by[l.id]=(by[l.id]||0)+lag; total+=lag; }); });
+  Object.keys(by).forEach(k=>{ by[k]=r2c(by[k]); if(Math.abs(by[k])<0.02) delete by[k]; });
+  total=r2c(total);
+  return {kassa:Math.abs(total)<0.02?0:total, by:by, pays:(S.payments||[]).filter(p=>!p.undone_at&&p.dest), any:Object.keys(by).length>0};
+}
+// сколько человек ещё должен операторам и сколько кассе (по записанным сменам)
+function debtParts(cid){
+  let w=0,k=0; const d=debts().find(x=>x.id===cid);
+  (d?d.items:[]).forEach(function(it){ const p=linkParts(it.s,it.l), dw=Math.min(it.due,p.dueW); w+=dw; k+=it.due-dw; });
+  return {w:r2c(w),k:r2c(k)};
 }
 function addSplit(acc,x){ acc.kassa+=x.kassa; Object.keys(x.w).forEach(k=>acc.w[k]=(acc.w[k]||0)+x.w[k]); return acc; }
-// что закроет оплата amount (как settle в базе): сначала смены, где он платит один, потом общие — от старых к новым; onlyShift — только эта смена
-function allocPreview(cid,amount,onlyShift){
+// что закроет оплата amount (как pay в базе): сначала смены, где он платит один, потом общие — от старых к новым;
+// onlyShift — только эта смена; dest — кому ушли деньги (тогда берётся только эта доля долга)
+function allocPreview(cid,amount,onlyShift,dest){
   let left=Math.round(amount*100)/100; const items=[], split={kassa:0,w:{}};
   const d=debts().find(x=>x.id===cid);
   (d?d.items:[]).filter(it=>!it.pending&&(!onlyShift||it.s.id===onlyShift)).sort((x,y)=>(x.solo?0:1)-(y.solo?0:1)).forEach(function(it){
     if(left<=0.004) return;
-    const take=Math.min(left,it.due);
+    const take=Math.min(left,destCap(it.s,it.l,dest||null)); if(take<=0.004) return;
     items.push({s:it.s,due:it.due,take:take,rest:Math.round((it.due-take)*100)/100});
-    addSplit(split,chunkSplit(it.s,take)); left=Math.round((left-take)*100)/100;
+    addSplit(split,chunkParts(it.s,it.l,take,dest||null)); left=Math.round((left-take)*100)/100;
   });
   return {items:items, split:split, over:left>0.004?left:0};
+}
+// сколько всего можно принять от человека при таком «кому»
+function payCap(cid,dest,onlyShift){
+  const d=debts().find(x=>x.id===cid);
+  return r2c((d?d.items:[]).filter(it=>!it.pending&&(!onlyShift||it.s.id===onlyShift)).reduce((a,it)=>a+destCap(it.s,it.l,dest||null),0));
 }
 // недоплаченные смены человека: сколько по ним насчитано, сколько он уже отдал и сколько осталось
 function openMoney(cid){
@@ -416,8 +450,6 @@ function handDue(){
     else if(o.kind==='income') common-=o.amount;
   });
   kassa+=common/2;
-  // оплаты «не по долям»: недоданное кассе — к выдаче, лишнее у операторов — в минус
-  const db=destBalance(); kassa+=db.kassa; Object.keys(db.w).forEach(k=>w[k]=(w[k]||0)-db.w[k]);
   const ids=Object.keys(earned), base=ids.reduce((a,id)=>a+earned[id],0);
   ids.forEach(id=>{ w[id]=(w[id]||0)+common/2*(base>0?earned[id]/base:0); });
   const r=v=>Math.round(v*100)/100;
