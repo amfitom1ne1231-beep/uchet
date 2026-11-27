@@ -306,9 +306,11 @@ function savedAttendance(s){
     ],
   };
 }
-// хронология для расчета: от старых смен к новым — как в базе (settle)
+// хронология: от старых смен к новым
 const byOld=(a,b)=> (a.work_date<b.work_date?-1:a.work_date>b.work_date?1:0) ||
   String(hhmm(a.start_time)||'').localeCompare(String(hhmm(b.start_time)||'')) || String(a.created_at||'').localeCompare(String(b.created_at||''));
+// за смену платит он один: играл один или платит за всех (у остальных своей суммы нет)
+const soloPay=(s,id)=>(s.custLinks||[]).every(l=>l.id===id||!((Number(l.amount)||0)>0.004));
 // долги по кастомерам: [{id, total, items:[{s, l, due}], oldest}] — самые большие сверху
 // неотправленные смены тоже в долгах (с пометкой), но рассчитать по ним можно только после отправки
 function debts(){
@@ -316,7 +318,7 @@ function debts(){
   S.shifts.slice().sort(byOld).forEach(s=>(s.custLinks||[]).forEach(function(l){
     const d=due(l); if(d<=0.004) return;
     const x=by[l.id]||(by[l.id]={id:l.id,total:0,payable:0,pend:0,items:[],oldest:s.work_date});
-    x.total+=d; if(s.pending) x.pend+=d; else x.payable+=d; x.items.push({s:s,l:l,due:d,pending:!!s.pending});
+    x.total+=d; if(s.pending) x.pend+=d; else x.payable+=d; x.items.push({s:s,l:l,due:d,pending:!!s.pending,solo:soloPay(s,l.id)});
   }));
   const r=v=>Math.round(v*100)/100;
   return Object.values(by).map(x=>Object.assign(x,{total:r(x.total),payable:r(x.payable),pend:r(x.pend),pendingOnly:x.payable<=0.004})).sort((a,b)=>b.total-a.total);
@@ -343,17 +345,31 @@ function chunkSplit(s,chunk){
   return out;
 }
 function addSplit(acc,x){ acc.kassa+=x.kassa; Object.keys(x.w).forEach(k=>acc.w[k]=(acc.w[k]||0)+x.w[k]); return acc; }
-// что закроет оплата amount: от старых долгов к новым (как settle в базе); onlyShift — только эта смена
+// что закроет оплата amount (как settle в базе): сначала смены, где он платит один, потом общие — от старых к новым; onlyShift — только эта смена
 function allocPreview(cid,amount,onlyShift){
   let left=Math.round(amount*100)/100; const items=[], split={kassa:0,w:{}};
   const d=debts().find(x=>x.id===cid);
-  (d?d.items:[]).filter(it=>!it.pending&&(!onlyShift||it.s.id===onlyShift)).forEach(function(it){
+  (d?d.items:[]).filter(it=>!it.pending&&(!onlyShift||it.s.id===onlyShift)).sort((x,y)=>(x.solo?0:1)-(y.solo?0:1)).forEach(function(it){
     if(left<=0.004) return;
     const take=Math.min(left,it.due);
     items.push({s:it.s,due:it.due,take:take,rest:Math.round((it.due-take)*100)/100});
     addSplit(split,chunkSplit(it.s,take)); left=Math.round((left-take)*100)/100;
   });
   return {items:items, split:split, over:left>0.004?left:0};
+}
+// недоплаченные смены человека: сколько по ним насчитано, сколько он уже отдал и сколько осталось
+function openMoney(cid){
+  const d=debts().find(x=>x.id===cid), r=v=>Math.round(v*100)/100;
+  if(!d) return {charged:0,paid:0,due:0};
+  const charged=d.items.reduce((a,it)=>a+(Number(it.l.amount)||0),0);
+  return {charged:r(charged), paid:r(charged-d.total), due:d.total};
+}
+// оплаты человека — новые сверху (отменённые не показываем)
+const custPays=cid=>(S.payments||[]).filter(p=>!p.undone_at&&p.customer_id===cid).sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
+// исправили сумму оплаты: на сколько можно поднять (весь остальной долг человека) и что будет с долгом
+function payEditPreview(p,amount){
+  const d=debts().find(x=>x.id===p.customer_id), free=d?d.payable:0, r=v=>Math.round(v*100)/100;
+  return {max:r(Number(p.amount)+free), debtAfter:r((d?d.total:0)+Number(p.amount)-amount)};
 }
 // Что лежит «к выдаче» руками: смены без кастомеров и общие суммы из старых записей,
 // минус ручные выдачи и выплаты. В норме ноль — тогда ничего не показываем.

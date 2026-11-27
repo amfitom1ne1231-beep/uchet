@@ -1055,7 +1055,7 @@ function shiftCardHTML(s){
       '<div class="mid"><div class="r1"><span class="tm num">'+(s.start_time?hhmm(s.start_time)+'–'+tHM(shiftEndMs(s))+plus1(s):'без времени')+'</span><span class="hrs">'+s.hours+' ч</span></div>'+
         miniBar(s)+crewHTML(s)+'</div>'+
       '<div class="rt"><div class="sum">'+moneyHTML(s.total)+'</div>'+stPill(s)+'</div>'+
-    (s.pending?'<div class="pend">ещё не отправлено</div>':'')+'</div></div></div>';
+    (s.pending?'<div class="pend">ещё не отправлено</div>':'')+'</div>'+(shiftStatus(s)==='debt'?noteLine(s):'')+'</div></div>';
 }
 function moneyRowHTML(e){
   if(e.kind==='pay'){ const p=e.p, sh=(p.alloc||[]).map(a=>S.shifts.find(x=>x.id===a.shift_id)).filter(Boolean), atShift=p.note==='при сохранении смены';
@@ -1225,8 +1225,8 @@ function peopleHTML(R){
         '<div class="rt">'+(debt?'<div class="sum" style="color:var(--debt)">'+moneyHTML(x.debt)+'</div><span class="st debt">'+(old>7?old+' дн.':'долг')+'</span>'
           :'<div class="sum">'+moneyHTML(x.brought)+'</div><span class="st none">принёс</span>')+'</div></div>'+
       '<div class="pdet'+(pplOpen===x.id?' open':'')+'"><div>'+
-        (debt?x.items.map(it=>'<button class="kv" data-sh="'+it.s.id+'" style="width:100%"><span>'+dayLabel(it.s.work_date)+' · смена '+m$(it.s.total)+'</span><b>'+m$(it.due)+'</b></button>').join(''):'')+
-        '<div style="display:flex;gap:8px;margin-top:8px">'+(debt&&!locked?'<button class="btn" data-settle style="height:44px;flex:1">Рассчитать</button>':'')+
+        (debt?x.items.map(it=>'<button class="kv" data-sh="'+it.s.id+'" style="width:100%"><span>'+dayLabel(it.s.work_date)+' · смена '+m$(it.s.total)+'</span><b>'+m$(it.due)+'</b></button>'+noteLine(it.s)).join(''):'')+
+        '<div style="display:flex;gap:8px;margin-top:8px">'+(debt&&!locked?'<button class="btn" data-settle style="height:44px;flex:1">Оплата</button>':custPays(x.id).length?'<button class="btn sec" data-settle style="height:44px;flex:1;margin-top:0">Оплаты</button>':'')+
         '<button class="btn sec" data-prof2 style="height:44px;flex:1;margin-top:0">Профиль ›</button></div></div></div>'+
       '</div></div>';
   }).join('');
@@ -1719,34 +1719,80 @@ function askExcess(sh,ex){
 }
 // лента времени: шкала часов, паузы, полоски людей
 /* ======================= РАСЧЁТ ======================= */
-// Кастомер платит: по умолчанию весь долг; можно вписать свою сумму. Видно, что закроется и кому сколько.
+// Оплата: сколько отдал — по умолчанию весь долг, можно вписать свою сумму. Видно, сколько выплачено и сколько осталось,
+// что закроется и кому сколько. Ниже — прежние оплаты: любую можно исправить или отменить (и когда долга уже нет).
+function paysListHTML(cid,n){
+  const ps=custPays(cid); if(!ps.length) return '';
+  return '<span class="cap">Уже платил'+(locked?'':' · нажми, чтобы исправить')+'</span><div class="card" style="padding:4px 14px">'+ps.slice(0,n).map(p=>{
+      const d=khParts(Date.parse(p.created_at)), sh=(p.alloc||[]).map(a=>S.shifts.find(x=>x.id===a.shift_id)).filter(Boolean);
+      return '<button class="kv pay" data-pay="'+p.id+'"><span>'+dayLabel(d.d)+', '+d.t+'<em>'+(sh.length?'за '+sh.map(x=>dayText(x.work_date)).join(', '):'смена удалена')+'</em></span><b style="color:var(--ok)">+'+m$(p.amount)+'</b></button>'; }).join('')+'</div>'+
+    (ps.length>n?'<button class="btn ghost" data-allpays>Все оплаты · '+ps.length+' ›</button>':'');
+}
 function settleSheet(cid){
-  let d=debts().find(x=>x.id===cid); if(!d) return toast(cName(cid)+' ничего не должен');
-  if(d.pendingOnly && !locked) return toast('Смена ещё не отправлена — рассчитать можно, когда появится связь',true);
-  const sh=openSheet({detent:'full'}); let amt=d.payable;
-  sh.push({title:cName(cid)+' платит', live:true, render(b){
+  let d=debts().find(x=>x.id===cid); const had=custPays(cid).length>0;
+  if(!d && !had) return toast(cName(cid)+' ничего не должен');
+  if(d && d.pendingOnly && !locked && !had) return toast('Смена ещё не отправлена — рассчитать можно, когда появится связь',true);
+  const sh=openSheet({detent:'full'}); let amt=d?d.payable:0;
+  sh.push({title:cName(cid)+' · оплата', live:true, render(b){
     d=debts().find(x=>x.id===cid);
-    if(!d){ b.innerHTML='<div class="empty">'+esc(cName(cid))+' уже всё заплатил ✓</div>'; return; }
-    const T=d.payable; amt=Math.min(amt,T);
-    const pv=allocPreview(cid,locked?T:amt);
-    b.innerHTML=(locked?'<div class="amtbig">'+moneyHTML(d.total)+'</div><div class="note" style="text-align:center">должен</div>':
-      '<button class="amtbig edit" data-amt style="width:100%">'+moneyHTML(amt)+'</button>'+
-      '<div class="quick"><button data-q="100">100</button><button data-q="200">200</button><button data-q="'+r2(T/2)+'">½</button><button data-q="'+T+'">всё</button></div>')+
-      (d.pend>0.004?'<div class="note" style="text-align:center;color:var(--debt)">ещё '+m$(d.pend)+' — по неотправленной смене, рассчитать после отправки</div>':'')+
-      '<div class="card alloc">'+pv.items.map(it=>'<div class="kv"><span>'+(it.rest>0.004?'◐ ':'✓ ')+dayText(it.s.work_date)+' · '+m$(it.due)+'</span><b>'+(it.rest>0.004?'останется '+m$(it.rest):'закрыта')+'</b></div>').join('')+'</div>'+
-      (locked?'':'<div class="flowline">→ <b>кассе '+m$(pv.split.kassa)+'</b>'+Object.keys(pv.split.w).map(k=>' · <b>'+esc(wName(k))+' '+m$(pv.split.w[k])+'</b>').join('')+'</div>'+
-      sliderHTML('протяни — получил '+m$(amt),'data-go'))+
+    const T=d?d.payable:0, can=!locked&&T>0.004; amt=Math.min(amt>0?amt:T,T);
+    const om=openMoney(cid), give=can?amt:0, pv=T>0.004?allocPreview(cid,can?amt:T):null;
+    const tile=(v,l,cls)=>'<div class="tile'+(cls?' '+cls:'')+'"><b>'+v+'</b><span>'+l+'</span></div>';
+    b.innerHTML=(!d?'<div class="empty" style="padding:22px 10px 4px;color:var(--ok)">'+esc(cName(cid))+' ничего не должен ✓</div>':
+      (can?'<button class="amtbig edit" data-amt style="width:100%">'+moneyHTML(amt)+'</button>'+
+          '<div class="note" style="text-align:center;margin-top:0">отдаёт сейчас · нажми, чтобы изменить</div>'+
+          '<div class="quick"><button data-q="100">100</button><button data-q="200">200</button><button data-q="'+r2(T/2)+'">½</button><button data-q="'+T+'">всё</button></div>'
+        :'<div class="amtbig">'+moneyHTML(d.total)+'</div><div class="note" style="text-align:center">должен</div>')+
+      '<div class="tiles" style="grid-template-columns:repeat(3,1fr)">'+tile(m$(om.charged),'насчитано')+tile(m$(om.paid+give),'выплачено',om.paid+give>0.004?'good':'')+tile(m$(om.due-give),can?'останется':'осталось',om.due-give>0.004?'warn':'')+'</div>'+
+      (d.pend>0.004?'<div class="note" style="text-align:center;color:var(--debt)">из них '+m$(d.pend)+' — по неотправленной смене, рассчитать после отправки</div>':'')+
+      (pv?'<div class="card alloc">'+pv.items.map(it=>'<div class="kv"><span>'+(it.rest>0.004?'◐ ':'✓ ')+dayText(it.s.work_date)+' · '+m$(it.due)+'</span><b>'+(it.rest>0.004?'останется '+m$(it.rest):'закрыта')+'</b></div>'+noteLine(it.s)).join('')+'</div>':'')+
+      (can?'<div class="flowline">→ <b>кассе '+m$(pv.split.kassa)+'</b>'+Object.keys(pv.split.w).map(k=>' · <b>'+esc(wName(k))+' '+m$(pv.split.w[k])+'</b>').join('')+'</div>'+
+        sliderHTML('протяни — получил '+m$(amt),'data-go'):''))+
+      paysListHTML(cid,5)+
       '<button class="btn ghost" data-prof style="margin-top:8px">Профиль ›</button>';
-    const ab=b.querySelector('[data-amt]'); if(ab) ab.onclick=()=>pickAmount(sh,{title:'Сколько отдал',lead:'Не больше долга — '+m$(T)+'. Отдал больше — запиши остаток в заметку.',value:amt,max:T,quick:[{l:'100',v:100},{l:'200',v:200},{l:'½',v:T/2},{l:'всё',v:T}],onPick:v=>{ if(v>0) amt=v; }});
+    const ab=b.querySelector('[data-amt]'); if(ab) ab.onclick=()=>pickAmount(sh,{title:'Сколько отдал',lead:'Не больше долга — '+m$(T)+'. Остальное останется долгом.',value:amt,max:T,quick:[{l:'100',v:100},{l:'200',v:200},{l:'½',v:T/2},{l:'всё',v:T}],onPick:v=>{ if(v>0) amt=v; }});
     const qk=b.querySelector('.quick'); if(qk) qk.onclick=e=>{ const q=e.target.closest('[data-q]'); if(!q) return; haptic('pick'); amt=Math.min(T,Number(q.dataset.q)); sh.top().render(); };
     b.querySelector('[data-prof]').onclick=()=>{ sh.close(); setTimeout(()=>profileSheet('c',cid),200); };
+    b.querySelectorAll('[data-pay]').forEach(x=>x.onclick=()=>paymentSheet(x.dataset.pay));
+    const ap=b.querySelector('[data-allpays]'); if(ap) ap.onclick=()=>{ sh.close(); histSeg='money'; histChip='p:'+cid; histPer='a'; histQ=''; searchOpen=false; histLimit=60; goTab('hist'); renderHist(); };
     const sl=b.querySelector('[data-go]'); if(sl) bindSlider(sl,async()=>{
       if(!liveReady()) return;
+      const rest=r2(d.total-amt);
       const {data,error}=await sb.rpc('settle',{p_customer:cid,p_amount:amt}); if(error) return fail(error,'Не рассчиталось');
       sh.close(); showDone(); wave('rgba(78,166,114,.65)'); await reload();
-      offerUndo('Рассчитали '+cName(cid)+' · '+m$(amt),{onUndo:async()=>{ const r=await sb.rpc('unsettle',{p_payment:data.id}); if(r.error) return fail(r.error); await reload(); toast('Расчёт отменён'); }});
+      offerUndo(cName(cid)+' отдал '+m$(amt)+(rest>0.004?' · осталось '+m$(rest):' · долгов нет'),{onUndo:async()=>{ const r=await sb.rpc('unsettle',{p_payment:data.id}); if(r.error) return fail(r.error); await reload(); toast('Оплата отменена'); }});
     });
   }, onBack(){ sh.top().render(); }});
+}
+const refreshSheets=()=>sheets.forEach(x=>{ const t=x.top(); if(t&&t.spec.live) t.render(); });
+// заметка к смене: у недоплаченной видна сразу — в окне смены, в долгах и в окне оплаты («отдаст 50 в пятницу»).
+// Сразу на экране, запись в фоне; не записалось — возвращаем как было.
+function noteLevel(sh,sid){
+  const s0=S.shifts.find(x=>x.id===sid); if(!s0||!liveReady()) return;
+  if(s0.pending) return toast('Смена ещё не отправлена — заметку можно, когда появится связь',true);
+  sh.push({title:'Заметка к смене', render(b){
+    const s=S.shifts.find(x=>x.id===sid)||s0, dsum=(s.custLinks||[]).reduce((a,l)=>a+due(l),0);
+    b.innerHTML='<div class="lead">'+dayLabel(s.work_date)+' · смена '+m$(s.total)+(dsum>0.004?' · долг '+m$(dsum):'')+'</div>'+
+      '<textarea data-t rows="4" maxlength="300" style="resize:none" placeholder="Например: отдаст 50 в пятницу">'+esc(s.note||'')+'</textarea>'+
+      '<button class="btn" data-ok style="margin-top:14px">Сохранить</button>'+(s.note?'<button class="btn red" data-rm style="margin-top:8px">Убрать заметку</button>':'');
+    const t=b.querySelector('[data-t]'); setTimeout(()=>{ try{ t.focus(); t.setSelectionRange(t.value.length,t.value.length); }catch(_){} },380);
+    const save=v=>{ const cur=S.shifts.find(x=>x.id===sid)||s, was=cur.note||null, now=(v||'').trim()||null; haptic('ok');
+      afterPick(sh,()=>{ if(now===was) return; cur.note=now; renderAll(); toast(now?'Заметка сохранена':'Заметка убрана');
+        sb.from('shifts').update({note:now}).eq('id',sid).then(r=>{ if(!r.error) return; const z=S.shifts.find(x=>x.id===sid); if(z) z.note=was; renderAll(); refreshSheets(); fail(r.error,'Заметка не сохранилась'); }); }); };
+    b.querySelector('[data-ok]').onclick=()=>save(t.value);
+    const rm=b.querySelector('[data-rm]'); if(rm) rm.onclick=()=>save('');
+  }});
+}
+const noteLine=s=>s&&s.note?'<div class="snote">✎ '+esc(s.note)+'</div>':'';
+// исправить сумму записанной оплаты: лишнее возвращается в долг, недостающее закрывает ещё долги. Сразу на экране, с «Отменить»
+async function changePayment(p,amt){
+  const was=Number(p.amount), pid=p.id, cid=p.customer_id;
+  p.amount=amt; haptic('ok'); refreshSheets();
+  const {error}=await sb.rpc('change_payment',{p_payment:pid,p_amount:amt});
+  if(error){ p.amount=was; await reload(); return fail(error,'Не исправилось'); }
+  await reload();
+  const d=debts().find(x=>x.id===cid);
+  offerUndo('Оплата '+m$(was)+' → '+m$(amt)+(d?' · осталось '+m$(d.total):' · долгов нет'),{onUndo:async()=>{ const r=await sb.rpc('change_payment',{p_payment:pid,p_amount:was}); if(r.error) return fail(r.error); await reload(); toast('Вернул как было'); }});
 }
 // расчёт одной смены: все, кто по ней должен
 function settleShiftSheet(sid){
@@ -1781,16 +1827,21 @@ function settleShiftSheet(sid){
 function settleOneInShift(s,l){
   const sh=openSheet({detent:'half'}); let amt=due(l);
   sh.push({title:cName(l.id)+' · '+dayText(s.work_date), render(b){
-    const sp=chunkSplit(s,amt);
+    const sp=chunkSplit(s,amt), paid0=Math.min(Number(l.paidAmt)||0,Number(l.amount)||0);
     b.innerHTML='<button class="amtbig edit" data-amt style="width:100%">'+moneyHTML(amt)+'</button>'+
+      '<div class="note" style="text-align:center;margin-top:0">отдаёт сейчас · нажми, чтобы изменить</div>'+
+      '<div class="flowline">выплачено <b>'+m$(paid0+amt)+'</b> из '+m$(l.amount)+' · осталось <b'+(due(l)-amt>0.004?' style="color:var(--debt)"':'')+'>'+m$(due(l)-amt)+'</b></div>'+
       '<div class="flowline">→ <b>кассе '+m$(sp.kassa)+'</b>'+Object.keys(sp.w).map(k=>' · <b>'+esc(wName(k))+' '+m$(sp.w[k])+'</b>').join('')+'</div>'+
-      sliderHTML('протяни — получил','data-go');
+      sliderHTML('протяни — получил','data-go')+
+      '<button class="btn ghost" data-note style="margin-top:8px">'+((S.shifts.find(x=>x.id===s.id)||s).note?'✎ '+esc((S.shifts.find(x=>x.id===s.id)||s).note):'＋ Заметка к смене')+'</button>';
+    b.querySelector('[data-note]').onclick=()=>noteLevel(sh,s.id);
     b.querySelector('[data-amt]').onclick=()=>pickAmount(sh,{title:'Сколько отдал',value:amt,max:due(l),quick:[{l:'½',v:due(l)/2},{l:'всё',v:due(l)}],onPick:v=>{ if(v>0) amt=v; }});
     bindSlider(b.querySelector('[data-go]'),async()=>{
       if(!liveReady()) return;
+      const rest=r2(due(l)-amt);
       const {data,error}=await sb.rpc('settle',{p_customer:l.id,p_amount:amt,p_shift:s.id}); if(error) return fail(error);
       sh.close(); showDone(); await reload();
-      offerUndo('Рассчитали '+cName(l.id)+' · '+m$(amt),{onUndo:async()=>{ const r=await sb.rpc('unsettle',{p_payment:data.id}); await reload(); r.error?fail(r.error):toast('Расчёт отменён'); }});
+      offerUndo(cName(l.id)+' отдал '+m$(amt)+(rest>0.004?' · осталось '+m$(rest):''),{onUndo:async()=>{ const r=await sb.rpc('unsettle',{p_payment:data.id}); await reload(); r.error?fail(r.error):toast('Расчёт отменён'); }});
     });
   }, onBack(){ sh.top().render(); }});
 }
@@ -1807,14 +1858,18 @@ function paymentSheet(pid){
   const sh=openSheet({detent:'half'});
   sh.push({title:cName(p.customer_id)+' заплатил', live:true, render(b){
     p=(S.payments||[]).find(x=>x.id===pid)||p;
-    if(p.undone_at){ b.innerHTML='<div class="empty">Этот расчёт отменён</div>'; return; }
+    if(p.undone_at){ b.innerHTML='<div class="empty">Эта оплата отменена</div>'; return; }
     b.innerHTML='<div class="amtbig">'+moneyHTML(p.amount)+'</div><div class="note" style="text-align:center">'+dayLabel(khParts(Date.parse(p.created_at)).d)+', '+tHM(Date.parse(p.created_at))+(p.note?' · '+esc(p.note):'')+'</div>'+
       (p.adjusted>0.004?'<div class="note" style="text-align:center;color:var(--debt)">поправка при правке смены: −'+m$(p.adjusted)+' (было '+m$(Number(p.amount)+Number(p.adjusted))+')</div>':'')+
       '<div class="card alloc">'+(p.alloc||[]).map(a=>{ const s=S.shifts.find(x=>x.id===a.shift_id); return '<div class="kv"><span>'+(s?dayText(s.work_date)+' · смена '+m$(s.total):'смена удалена')+'</span><b>'+m$(a.amount)+'</b></div>'; }).join('')+'</div>'+
-      (locked?'':'<button class="btn red" data-un style="margin-top:12px">Отменить этот расчёт</button>');
+      (locked?'':'<button class="btn sec" data-fix style="margin-top:16px">Изменить сумму</button><button class="btn red" data-un style="margin-top:8px">Отменить эту оплату</button>');
+    const fx=b.querySelector('[data-fix]'); if(fx) fx.onclick=()=>{ if(!liveReady()) return;
+      const was=Number(p.amount), pe=payEditPreview(p,was);
+      pickAmount(sh,{title:'Сколько отдал на самом деле',lead:'Записано '+m$(was)+'. Впиши, сколько '+esc(cName(p.customer_id))+' отдал: лишнее вернётся в долг'+(pe.max>was+0.004?', а если отдал больше — закроются ещё долги (не больше '+m$(pe.max)+')':'')+'.',
+        value:was,max:pe.max,onPick:v=>{ if(v>0&&Math.abs(v-was)>0.004) changePayment(p,v); }}); };
     const un=b.querySelector('[data-un]'); if(un) un.onclick=()=>{ if(!liveReady()) return;
       sh.close(true); haptic('warn');
-      offerUndo('Расчёт '+m$(p.amount)+' отменён — долг вернулся',{onCommit:async()=>{ const {error}=await sb.rpc('unsettle',{p_payment:p.id}); if(error) return fail(error); await reload(); }}); };
+      offerUndo('Оплата '+m$(p.amount)+' отменена — долг вернулся',{onCommit:async()=>{ const {error}=await sb.rpc('unsettle',{p_payment:p.id}); if(error) return fail(error); await reload(); }}); };
   }});
 }
 
@@ -1858,8 +1913,10 @@ function shiftSheet(sid,fromEl){
     acts.push('<button data-copy><i>⧉</i>Скопировать</button>');
     if(!locked) acts.push('<button data-del class="dang"><i>✕</i>Удалить</button>');
     b.innerHTML='<div class="hero" style="text-align:center"><div class="v">'+moneyHTML(s.total)+'</div><div class="s"><span class="dot '+st+'"></span> '+
-        (st==='ok'?'рассчитано':st==='debt'?'долг '+m$(dsum):'без кастомеров')+' · '+s.hours+' '+hourWord(s.hours)+(s.discount?' · скидка '+m$(s.discount):'')+'</div></div>'+
+        (st==='ok'?'рассчитано':st==='debt'?(s.total-dsum>0.004&&ls.some(l=>l.paidAmt>0.004)?'выплачено '+m$(ls.reduce((a,l)=>a+Math.min(Number(l.paidAmt)||0,Number(l.amount)||0),0))+' · ':'')+'долг '+m$(dsum):'без кастомеров')+' · '+s.hours+' '+hourWord(s.hours)+(s.discount?' · скидка '+m$(s.discount):'')+'</div></div>'+
       '<div class="acts">'+acts.join('')+'</div>'+
+      (s.note?'<button class="card notec" data-note'+(locked||s.pending?' disabled':'')+'><span>Заметка'+(locked||s.pending?'':' · нажми, чтобы изменить')+'</span>'+esc(s.note)+'</button>'
+        :st==='debt'&&!locked&&!s.pending?'<button class="btn ghost" data-note style="margin-top:6px">＋ Заметка к долгу</button>':'')+
       '<span class="cap">Куда ушли деньги</span>'+flow+payHTML+
       (s.start_time?'<span class="cap">Лента · удержи для подробностей</span><div class="tl" data-hold-timeline role="button" tabindex="0" aria-label="Время по людям">'+timelineHTML({start:shiftStart(s),end:shiftEndMs(s),pauses:pauseSpans(s.pause_log).filter(p=>p.e),
         rows:ls.map(l=>({name:cName(l.id),spans:pauseSpans(l.spans).filter(p=>p.e).length?pauseSpans(l.spans).filter(p=>p.e):[{s:shiftStart(s),e:shiftEndMs(s)}]}))
@@ -1868,10 +1925,10 @@ function shiftSheet(sid,fromEl){
       '<span class="cap">Подробности</span><div class="card" style="padding:6px 14px">'+
         (s.pause_min?'<div class="kv"><span>Паузы</span><b>'+pauseText(s.pause_min)+'</b></div>'+(pauseSpans(s.pause_log).filter(p=>p.e).length?'<div class="note" style="margin:0 4px 6px">'+pauseSpans(s.pause_log).filter(p=>p.e).map(p=>tHM(p.s)+'–'+tHM(p.e)).join(', ')+'</div>':''):'')+
         (s.discount?'<div class="kv"><span>Скидка</span><b>'+m$(s.discount)+'</b></div>':'')+
-        (s.note?'<div class="kv"><span>Заметка</span><b style="text-align:right;max-width:70%">'+esc(s.note)+'</b></div>':'')+
         '<div class="kv"><span>Записано</span><b>'+(s.created_at?dayText(khParts(Date.parse(s.created_at)).d)+', '+tHM(Date.parse(s.created_at)):'—')+(whoName(s.created_by)?' · '+esc(whoName(s.created_by)):'')+'</b></div></div>';
     const se=b.querySelector('[data-settle]'); if(se) se.onclick=()=>{ sh.close(); setTimeout(()=>settleShiftSheet(sid),220); };
     const ed=b.querySelector('[data-edit]'); if(ed) ed.onclick=()=>editShift(sid);
+    const nt=b.querySelector('[data-note]'); if(nt) nt.onclick=()=>noteLevel(sh,sid);
     b.querySelector('[data-copy]').onclick=()=>copyShift(s);
     const openAttendance=()=>{
       if(sh.closed||sh.top()!==level) return;
@@ -1917,11 +1974,11 @@ function profileSheet(k,id){
     const hrs=inP.reduce((a,x)=>a+x.ms,0), money=inP.reduce((a,x)=>a+x.amount,0);
     const tile=(v,l,cls)=>'<div class="tile'+(cls?' '+cls:'')+'"><b>'+v+'</b><span>'+l+'</span></div>';
     let h='<div class="phead">'+avHTML(k==='c'?cName(id):wName(id),'xl')+'<div><div class="t2" style="font-size:13.5px">'+(k==='c'?'кастомер':'оператор')+' · был '+lastSeen(all.length?all[0].s.work_date:null)+'</div>'+
-        (d?'<div class="pdebt">должен <b>'+m$(d.total)+'</b></div>':k==='c'?'<div class="pdebt ok">долгов нет ✓</div>':'<div class="pdebt ok">'+(w.tg_id?'Telegram привязан':'Telegram не привязан')+'</div>')+'</div></div>'+
+        (d?'<div class="pdebt">должен <b>'+m$(d.total)+'</b>'+(openMoney(id).paid>0.004?'<span class="t2" style="font-size:13.5px"> · выплачено '+m$(openMoney(id).paid)+' из '+m$(openMoney(id).charged)+'</span>':'')+'</div>':k==='c'?'<div class="pdebt ok">долгов нет ✓</div>':'<div class="pdebt ok">'+(w.tg_id?'Telegram привязан':'Telegram не привязан')+'</div>')+'</div></div>'+
       '<div class="segmini" style="margin-top:14px">'+[['w','Неделя'],['m','Месяц'],['a','Всё']].map(p=>'<button data-per="'+p[0]+'" aria-pressed="'+(per===p[0])+'">'+p[1]+'</button>').join('')+'</div>'+
       '<div class="tiles">'+tile(Math.round(hrs/36e5*10)/10,'часов')+tile(inP.length,plural(inP.length,'смена','смены','смен'))+
         tile(m$(money),k==='c'?'принёс':'заработал')+(k==='c'?tile(d?m$(d.total):'0 $','долг',d?'warn':''):tile(inP.length?Math.round(hrs/36e5/inP.length*10)/10:0,'ч в среднем'))+'</div>'+
-      (d&&!locked?'<button class="btn" data-settle style="margin-top:12px">Рассчитать · '+m$(d.total)+'</button>':'');
+      (d&&!locked?'<button class="btn" data-settle style="margin-top:12px">Оплата · долг '+m$(d.total)+'</button>':k==='c'&&custPays(id).length?'<button class="btn sec" data-settle style="margin-top:12px">Оплаты · исправить или отменить</button>':'');
     // с кем обычно сидит / работает
     const mates={}; all.forEach(x=>(k==='c'?x.s.customerIds:x.s.workerIds).forEach(o=>{ if(o!==id) mates[o]=(mates[o]||0)+1; }));
     const top=Object.keys(mates).sort((p,q)=>mates[q]-mates[p]).slice(0,5);

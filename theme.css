@@ -539,7 +539,7 @@ body.refreshing .hero .v,body.refreshing .week .tot,body.refreshing #drawer .dch
 .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
 .tile{background:var(--card2);border-radius:14px;padding:10px 6px;text-align:center}
 .tile b{display:block;font-size:17px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
-.tile span{font-size:11px;color:var(--t2)} .tile.warn b{color:var(--debt)}
+.tile span{font-size:11px;color:var(--t2)} .tile.warn b{color:var(--debt)} .tile.good b{color:var(--ok)}
 .calhead{display:flex;align-items:center;justify-content:space-between;margin:20px 4px 8px}
 .calhead b{font-size:17px}.calhead button{width:36px;height:36px;border-radius:50%;background:var(--card2);font-size:18px}.calhead button:disabled{opacity:.3}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
@@ -734,3 +734,9 @@ html,body{background:#000}
   .screen.off-l,.screen.off-r,.level.under,.level.enter{opacity:0}
   .sheet{opacity:0} body.sheeted .sheet.top{opacity:1}
 }
+
+/* заметка к смене */
+.notec{display:block;width:100%;text-align:left;padding:12px 14px;margin-top:12px;font-size:15px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
+.notec span{display:block;font-size:12px;color:var(--t2);margin-bottom:3px}
+.snote{font-size:12.5px;color:var(--t2);margin:2px 4px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.face>.snote{margin:6px 14px 2px 74px}
