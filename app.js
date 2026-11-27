@@ -598,7 +598,7 @@ function longDate(){ const t=today(), d=new Date(t+'T00:00Z');
 function personHTML(l,id,kind){
   const on=kind==='c'?seated(l,id):working(l,id), nm=kind==='c'?cName(id):wName(id);
   return '<button class="pp '+(on?'on':'off')+'" data-p="'+kind+'|'+id+'" aria-label="'+esc(nm)+(kind==='c'?(on?', за столом':', встал'):(on?', на смене':', сменился'))+'"><div class="av" style="--pc:'+personColor(nm)+'">'+esc(initials(nm))+
-    (kind==='c'&&l.payer_id===id?'<i class="coin">$</i>':'')+'</div><div class="pn">'+esc(nm)+'</div><div class="tm num" data-ptm="'+kind+'|'+id+'">'+pTime(l,id,kind)+'</div></button>';
+    (kind==='c'&&livePayers(l).includes(id)?'<i class="coin">$</i>':'')+'</div><div class="pn">'+esc(nm)+'</div><div class="tm num" data-ptm="'+kind+'|'+id+'">'+pTime(l,id,kind)+'</div></button>';
 }
 // под кружком: сколько насидел и сколько это стоит к этой минуте
 function pTime(l,id,kind){
@@ -652,7 +652,7 @@ function liveCardHTML(l){
 function liveMoneyHTML(l){
   const now=nowMs(), x=liveSummary(l,now), sp=liveSplit(l,x.c.total,now), ws=liveWorkerSplit(l,x.c.total/2,now);
   const pauseSec=(Number(l.pause_sec)||0)+(l.paused_at?Math.max(0,now-Date.parse(l.paused_at))/1000:0);
-  return '<div style="padding:4px 0 6px">'+sp.res.map(r=>'<div class="kv"><span>'+esc(cName(r.id))+(l.payer_id===r.id?' · платит за всех':'')+'</span><b>'+m$(r.amount)+'</b></div>').join('')+
+  return '<div style="padding:4px 0 6px">'+sp.res.map(r=>'<div class="kv"><span>'+esc(cName(r.id))+(livePayers(l).includes(r.id)?' · платит за других':'')+'</span><b>'+m$(r.amount)+'</b></div>').join('')+
     '<div class="kv"><span>Касса</span><b>'+m$(x.c.kassa)+'</b></div>'+
     ws.res.map(r=>'<div class="kv"><span>'+esc(wName(r.id))+'</span><b>'+m$(r.amount)+'</b></div>').join('')+
     (x.c.discount?'<div class="kv"><span>Скидка</span><b>−'+m$(x.c.discount)+'</b></div>':'')+
@@ -749,7 +749,7 @@ function bindLiveCard(card){
 }
 const liveReady=()=>{ if(locked){ toast(ROMSG); return false; } if(!online()){ toast('Нет сети — это действие нужно делать со связью',true); return false; } return true; };
 // снимок людей смены — чтобы «Отменить» вернул ровно как было
-const liveSnap=l=>({customer_log:l.customer_log||[],worker_log:l.worker_log||[],customer_ids:l.customer_ids||[],worker_ids:l.worker_ids||[],payer_id:l.payer_id||null});
+const liveSnap=l=>({customer_log:l.customer_log||[],worker_log:l.worker_log||[],customer_ids:l.customer_ids||[],worker_ids:l.worker_ids||[],payer_id:l.payer_id||null,payer_ids:livePayers(l)});
 function undoLive(lid,snap,text){
   offerUndo(text,{onUndo:async()=>{ const {data,error}=await sb.from('live_shifts').update(snap).eq('id',lid).select().single();
     if(error) return fail(error,'Не вернулось'); putLive(data); renderNow(); }});
@@ -1476,13 +1476,14 @@ function personInShiftSheet(lid,k,pid){
     const l=(S.live||[]).find(x=>x.id===lid); if(!l){ sh.close(); return; }
     const sp=(k==='c'?livePlayerSpans(l,nowMs()):liveWorkerSpans(l,nowMs())).find(x=>x.id===pid);
     b.innerHTML='<div class="lead">'+(sp?sp.spans.map(p=>tHM(p.s)+'–'+(p.e>=nowMs()-1000&&!l.finished_at?'сейчас':tHM(p.e))).join(', '):'')+'</div>'+
-      (k==='c'?'<button class="btn sec" data-payer>'+(l.payer_id===pid?'Не платит за всех':'Платит за всех, кто сидел с ним')+'</button>':'')+
+      (k==='c'?'<button class="btn sec" data-payer>'+(livePayers(l).includes(pid)?'Не платит за других':livePayers(l).length?'Тоже платит за тех, кто сидел с ним':'Платит за тех, кто сидел с ним')+'</button>':'')+
       (()=>{ const lg=(k==='c'?lLog(l):wLogOf(l)).filter(x=>x.id===pid), c=lg[lg.length-1];
         return '<button class="btn sec" data-time>'+(k==='c'?'Сел в ':'Заступил в ')+tHM(c?Date.parse(c.s):Date.parse(l.started_at))+' — поправить</button>'+
           (c&&c.e?'<button class="btn sec" data-time-e style="margin-top:8px">'+(k==='c'?'Встал в ':'Ушёл в ')+tHM(Date.parse(c.e))+' — поправить</button>':''); })()+
       '<button class="btn red" data-rm style="margin-top:8px">Убрать из смены</button>';
     const pb=b.querySelector('[data-payer]');
-    if(pb) pb.onclick=async()=>{ const {data,error}=await sb.from('live_shifts').update({payer_id:l.payer_id===pid?null:pid}).eq('id',lid).select().single();
+    if(pb) pb.onclick=async()=>{ const cur=livePayers(l), next=cur.includes(pid)?cur.filter(x=>x!==pid):cur.concat([pid]);
+      const {data,error}=await sb.from('live_shifts').update({payer_ids:next,payer_id:next[0]||null}).eq('id',lid).select().single();
       if(error) return fail(error); putLive(data); haptic('ok'); sh.close(); renderNow(); };
     const log=(k==='c'?lLog(l):wLogOf(l)).filter(x=>x.id===pid), cur=log[log.length-1];
     // поправить, когда сел и когда встал (последний отрезок)
@@ -1510,7 +1511,7 @@ function personInShiftSheet(lid,k,pid){
 // Один экран для конца живой смены, ручной записи прошедшей и правки записанной.
 function manualLevel(sh,selW,selC,start,end){
   const d={mode:'manual', start:start, end:end, pauses:[], discount:0, note:'',
-    workers:selW.map(id=>({id:id,spans:null})), customers:selC.map(id=>({id:id,spans:null,paid:null})), payer:null};
+    workers:selW.map(id=>({id:id,spans:null})), customers:selC.map(id=>({id:id,spans:null,paid:null})), payers:[]};
   finishLevel(sh,d,'Прошедшая смена');
 }
 function finishSheet(d){ const sh=openSheet({detent:'full'}); finishLevel(sh,d); return sh; }
@@ -1526,7 +1527,7 @@ function finishLevel(sh,d,title){
     const isNew=id=>!edit||!((d.orig&&d.orig.custLinks)||[]).some(l=>l.id===id);
     const crow=cr=>{ const src=d.customers.find(p=>p.id===cr.customer_id), paidAll=cr.paid_amount>=cr.amount-0.004&&cr.amount>0.004, part=cr.paid_amount>0.004&&!paidAll;
       const covered=cr.paid_by&&cr.amount<=0.004, unset=src&&src.paid==null&&!covered, ask_=!edit||isNew(cr.customer_id);
-      return rowWrap('<div class="crow'+(unset?' unset':'')+'" data-c="'+cr.customer_id+'">'+avHTML(cName(cr.customer_id),'s')+'<div class="mid" data-time role="button"><div class="nm">'+esc(cName(cr.customer_id))+(d.payer===cr.customer_id?' · за всех':'')+'</div>'+
+      return rowWrap('<div class="crow'+(unset?' unset':'')+'" data-c="'+cr.customer_id+'">'+avHTML(cName(cr.customer_id),'s')+'<div class="mid" data-time role="button"><div class="nm">'+esc(cName(cr.customer_id))+((d.payers||[]).includes(cr.customer_id)&&cr.amount>cr.share+0.004?' · платит за других':'')+'</div>'+
         '<div class="sm">'+(covered?'платит '+esc(cName(cr.paid_by)):edit?'':part?'заплатил '+m$(cr.paid_amount)+', долг '+m$(cr.amount-cr.paid_amount):(cr.covered>0.004?'свои '+m$(cr.share):''))+'</div></div>'+
         (covered?'':!ask_?'<b class="num" style="font-weight:500">'+m$(cr.amount)+'</b><span class="st '+(paidAll?'ok':'debt')+'">'+(paidAll?'оплачено':'долг '+m$(cr.amount-cr.paid_amount))+'</span>'
           :'<button class="a num" data-amt>'+m$(cr.amount)+'</button><div class="seg'+(unset?' unset':paidAll||part?'':' debt')+'"><button data-paid aria-pressed="'+(!unset&&(paidAll||part))+'">'+(part?'Часть':'Заплатил')+'</button><button data-debt aria-pressed="'+(!unset&&!(paidAll||part))+'">Долг</button></div>')+'</div>','c',cr.customer_id); };
@@ -1545,8 +1546,8 @@ function finishLevel(sh,d,title){
         (x.crows.length?x.crows.map(crow).join(''):'<div class="prow"><span class="w t3">Впиши, кто сидел — без этого не рассчитаться</span></div>')+
         '<div class="prow"><button class="w t2" data-cadd style="text-align:left">+ Кастомер</button>'+(x.crows.some(c=>!edit||isNew(c.customer_id))?'<button class="pill" data-allpaid>Все заплатили</button>':'')+'</div></div>'+
         (x.crows.length?'<div class="note" style="margin:6px 4px 0">Смахни строку влево, чтобы убрать человека</div>':'')+
-      (d.customers.length>1?'<span class="cap">Один платит за всех, кто сидел с ним</span><div class="pills">'+
-        '<button class="pill" data-payer="" aria-pressed="'+!d.payer+'">Никто</button>'+d.customers.map(p=>'<button class="pill" data-payer="'+p.id+'" aria-pressed="'+(d.payer===p.id)+'">'+esc(cName(p.id))+'</button>').join('')+'</div>':'')+
+      (d.customers.length>1?'<span class="cap">Кто платит за остальных</span><div class="pills">'+
+        '<button class="pill" data-payer="" aria-pressed="'+!(d.payers||[]).length+'">Каждый за себя</button>'+d.customers.map(p=>'<button class="pill" data-payer="'+p.id+'" aria-pressed="'+(d.payers||[]).includes(p.id)+'">'+esc(cName(p.id))+'</button>').join('')+'</div>':'')+
       '<span class="cap">Операторы</span><div class="card" style="padding:2px 14px">'+
         x.wrows.map(w=>{ const sp=(d.workers.find(p=>p.id===w.worker_id)||{}).spans;
           return rowWrap('<div class="crow" data-w="'+w.worker_id+'">'+avHTML(wName(w.worker_id),'s')+'<div class="mid" data-time role="button"><div class="nm">'+esc(wName(w.worker_id))+'</div><div class="sm">'+(sp?sp.map(p=>tHM(p.s)+'–'+tHM(p.e)).join(', '):'вся смена')+' ›</div></div><b class="num" style="font-weight:500">'+m$(w.share)+'</b></div>','w',w.worker_id); }).join('')+
@@ -1594,8 +1595,8 @@ function finishLevel(sh,d,title){
     const removeP=(k,id)=>{
       const list=k==='c'?d.customers:d.workers, i=list.findIndex(p=>p.id===id); if(i<0) return;
       if(k==='w'&&d.workers.length<2) return toast('В смене должен быть хотя бы один оператор',true);
-      const was=list[i], payer=d.payer; list.splice(i,1); if(k==='c'&&d.payer===id) d.payer=null; T(); haptic('warn'); me.render();
-      offerUndo((k==='c'?cName(id):wName(id))+' убран из смены',{onUndo:()=>{ if(!list.some(p=>p.id===id)) list.splice(Math.min(i,list.length),0,was); d.payer=payer; T(); if(me.el.isConnected) me.render(); }});
+      const was=list[i], payers=(d.payers||[]).slice(); list.splice(i,1); if(k==='c') d.payers=payers.filter(x=>x!==id); T(); haptic('warn'); me.render();
+      offerUndo((k==='c'?cName(id):wName(id))+' убран из смены',{onUndo:()=>{ if(!list.some(p=>p.id===id)) list.splice(Math.min(i,list.length),0,was); d.payers=payers; T(); if(me.el.isConnected) me.render(); }});
     };
     b.querySelectorAll('.rsw').forEach(function(w){
       const k=w.dataset.k, id=w.dataset.id;
@@ -1609,7 +1610,10 @@ function finishLevel(sh,d,title){
     const ap=b.querySelector('[data-allpaid]'); if(ap) ap.onclick=()=>{ haptic('ok'); d.customers.forEach(p=>{ if(!edit||isNew(p.id)) p.paid='all'; }); d.dirty=true; me.render(); };
     b.querySelector('[data-cadd]').onclick=()=>pickPeople('c',{customer_ids:d.customers.map(p=>p.id)},id=>{ d.customers.push({id:id,spans:null,paid:null}); T(); },sh);
     b.querySelector('[data-wadd]').onclick=()=>pickPeople('w',{worker_ids:d.workers.map(p=>p.id)},id=>{ d.workers.push({id:id,spans:null}); T(); },sh);
-    b.querySelectorAll('[data-payer]').forEach(p=>p.onclick=()=>{ haptic('pick'); d.payer=p.dataset.payer||null; T(); me.render(); });
+    b.querySelectorAll('[data-payer]').forEach(p=>p.onclick=()=>{ haptic('pick'); const id=p.dataset.payer, cur=d.payers||[];
+      d.payers=!id?[]:cur.includes(id)?cur.filter(x=>x!==id):cur.concat([id]);
+      if(d.payers.length>=d.customers.length){ d.payers=[]; toast('Платят все — значит, каждый за себя'); }
+      T(); me.render(); });
     // скидка: пересчет чуть позже — чтобы нажатие, ради которого ушли из поля, не потерялось
     const disc=b.querySelector('[data-disc]'); disc.onchange=()=>{ const v=Math.max(0,parseAmt(disc.value)); if(v!==d.discount){
       if(v>x.c.full+0.004) toast('Скидка больше суммы смены ('+m$(x.c.full)+') — смена выйдет бесплатной',true);
@@ -1667,7 +1671,7 @@ async function saveDraft(sh,d,btn){
       if(!liveReady()) return;
       const iso=v=>new Date(v).toISOString();
       const logOf=list=>[].concat(...list.filter(p=>p.spans).map(p=>p.spans.map(z=>({id:p.id,s:iso(z.s),e:iso(z.e)}))));
-      const patch={started_at:iso(d.start),finished_at:iso(d.end),discount:x.c.discount,note:x.row.note,payer_id:d.payer||null,
+      const patch={started_at:iso(d.start),finished_at:iso(d.end),discount:x.c.discount,note:x.row.note,payer_id:(d.payers||[])[0]||null,payer_ids:d.payers||[],
         pause_log:d.pauses.filter(p=>p.e).map(p=>({s:iso(p.s),e:iso(p.e)})), pause_sec:Math.round(spanLen(x.pauses)/1000), paused_at:null,
         customer_log:logOf(d.customers), worker_log:logOf(d.workers),
         customer_ids:d.customers.map(p=>p.id), worker_ids:d.workers.map(p=>p.id)};
@@ -1944,7 +1948,7 @@ function shiftSheet(sid,fromEl){
   sh.push({title:dayLabel(s.work_date)+(s.start_time?', '+hhmm(s.start_time)+'–'+tHM(shiftEndMs(s))+(plus1(s)?' (+1)':''):''), live:true, render(b,level){
     s=S.shifts.find(x=>x.id===sid)||s;
     const st=shiftStatus(s), ls=s.custLinks||[], dsum=ls.reduce((a,l)=>a+due(l),0);
-    const flow='<div class="flow" data-flow><div class="col">'+(ls.length?ls.map(l=>'<div class="nd'+(due(l)>0.004?' debt':'')+'"><b class="num">'+m$(l.amount)+'</b>'+esc(cName(l.id))+(l.paid_by&&l.amount<=0.004?' · платит '+esc(cName(l.paid_by)):due(l)>0.004?(l.paidAmt>0.004?' · долг '+m$(due(l)):' · долг'):'')+'</div>').join(''):'<div class="nd">без кастомеров</div>')+'</div><div></div>'+
+    const flow='<div class="flow" data-flow><div class="col">'+(ls.length?ls.map(l=>'<div class="nd'+(due(l)>0.004?' debt':'')+'"><b class="num">'+m$(l.amount)+'</b>'+esc(cName(l.id))+(l.paid_by&&l.amount<=0.004?(shiftPayers(s).length>1?' · платят '+esc(shiftPayers(s).map(cName).join(', ')):' · платит '+esc(cName(l.paid_by))):due(l)>0.004?(l.paidAmt>0.004?' · долг '+m$(due(l)):' · долг'):'')+'</div>').join(''):'<div class="nd">без кастомеров</div>')+'</div><div></div>'+
       '<div class="col r"><div class="nd"><b class="num">'+m$(s.kassa)+'</b>касса</div>'+s.workerIds.map(id=>'<div class="nd"><b class="num">'+m$(workerShare(s,id))+'</b>'+esc(wName(id))+'</div>').join('')+'</div><svg></svg></div>';
     // кто когда платил за эту смену: оплаты из книги, разложенные на неё
     const pays=(S.payments||[]).filter(p=>!p.undone_at&&(p.alloc||[]).some(x=>x.shift_id===s.id)).sort((x,y)=>Date.parse(x.created_at)-Date.parse(y.created_at));

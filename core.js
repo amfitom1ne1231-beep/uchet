@@ -180,28 +180,42 @@ function spanAnd(a,b){
 // ч:мм в смене на дату d: раньше ref — уже следующие сутки
 function khAfter(d,t,ref){ let ms=khToMs(d,t); if(ms<ref) ms+=864e5; return ms; }
 // Счет игроков: сумма смены делится пропорционально времени за столом, паузы не считаются.
-// Кто платит за всех (payer) — берет на себя долю каждого за то время, что тот сидел вместе с ним;
-// кто подсел уже после его ухода, платит за себя сам. Если времени ни у кого нет — поровну.
-// players: [{id, spans:[{s,e}]}] → [{id, ms, share, amount, covered}], суммы в центах сходятся с total.
+// Кто платит за других (payer — один человек или несколько): берут на себя долю каждого неплательщика за то время,
+// что тот сидел вместе с ними; если в этот момент за столом несколько плательщиков — делят её поровну.
+// Кто сидел без плательщиков (подсел после их ухода), за это время платит сам. Если времени ни у кого нет — поровну.
+// players: [{id, spans:[{s,e}]}] → [{id, ms, share, amount, covered, by}], суммы в центах сходятся с total.
 function splitPlayers(total,players,pauses,payer){
   if(!players.length) return [];
   const own=players.map(p=>spanMinus(p.spans||[],pauses));
   let t=own.map(spanLen), T=t.reduce((a,x)=>a+x,0);
   const flat=!(T>0);
   if(flat){ t=players.map(()=>1); T=players.length; }
-  const pi=players.findIndex(p=>p.id===payer);
-  const res=players.map((p,i)=>({id:p.id, ms:flat?0:t[i], share:total*t[i]/T, amount:total*t[i]/T, covered:0}));
-  if(pi>=0) res.forEach(function(r,i){
-    if(i===pi) return;
-    const moved=total*(flat?1:spanLen(spanAnd(own[i],own[pi])))/T;
-    r.amount-=moved; r.covered=moved; res[pi].amount+=moved;
-  });
+  const pays=(Array.isArray(payer)?payer:(payer?[payer]:[])).map(id=>players.findIndex(p=>p.id===id)).filter((i,k,arr)=>i>=0&&arr.indexOf(i)===k);
+  const res=players.map((p,i)=>({id:p.id, ms:flat?0:t[i], share:total*t[i]/T, amount:total*t[i]/T, covered:0, by:null}));
+  if(pays.length && pays.length<players.length){
+    const got=players.map(()=>({}));
+    const move=(i,moved,here)=>{ res[i].amount-=moved; res[i].covered+=moved; here.forEach(pi=>{ res[pi].amount+=moved/here.length; got[i][pi]=(got[i][pi]||0)+moved/here.length; }); };
+    if(flat) res.forEach((r,i)=>{ if(!pays.includes(i)) move(i,total/T,pays); });
+    else {
+      const cuts=[...new Set([].concat(...own.map(sp=>[].concat(...sp.map(p=>[p.s,p.e])))))].sort((x,y)=>x-y);
+      const at=(sp,x,y)=>sp.some(p=>p.s<=x&&p.e>=y);
+      for(let k=0;k<cuts.length-1;k++){
+        const x=cuts[k], y=cuts[k+1], here=pays.filter(pi=>at(own[pi],x,y)); if(!here.length) continue;
+        res.forEach((r,i)=>{ if(!pays.includes(i)&&at(own[i],x,y)) move(i,total*(y-x)/T,here); });
+      }
+    }
+    res.forEach((r,i)=>{ const ks=Object.keys(got[i]); if(ks.length) r.by=players[ks.sort((x,y)=>got[i][y]-got[i][x])[0]].id; });
+  }
   const cents=v=>Math.round(v*100)/100;
   res.forEach(r=>{ r.share=cents(r.share); r.amount=cents(r.amount); r.covered=cents(r.covered); });
   const diff=cents(total-res.reduce((a,r)=>a+r.amount,0));
   if(diff){ const big=res.reduce((a,r)=>r.amount>a.amount?r:a,res[0]); big.amount=cents(big.amount+diff); }
   return res;
 }
+// кто платит за других: в идущей смене (payer_ids, раньше — один payer_id) и в записанной (платит больше своей доли)
+const livePayers=l=>Array.isArray(l.payer_ids)&&l.payer_ids.length?l.payer_ids.slice():(l.payer_id?[l.payer_id]:[]);
+const shiftPayers=s=>{ const ids=(s.custLinks||[]).filter(l=>l.share!=null&&(Number(l.amount)||0)>(Number(l.share)||0)+0.004).map(l=>l.id);
+  return ids.length?ids:[...new Set((s.custLinks||[]).map(l=>l.paid_by).filter(Boolean))]; };
 // живая смена: отрезки каждого игрока из журнала; кого добавили без времени — вся смена
 function livePlayerSpans(l,now){
   const end=l.finished_at?Date.parse(l.finished_at):now, start=Date.parse(l.started_at), log=Array.isArray(l.customer_log)?l.customer_log:[];
@@ -475,7 +489,7 @@ function weekStats(){
 function liveSplit(l,total,now){
   const players=livePlayerSpans(l,now);
   return {w:{s:Date.parse(l.started_at), e:l.finished_at?Date.parse(l.finished_at):now}, players:players,
-          res:splitPlayers(total,players,livePauseSpans(l,now),l.payer_id)};
+          res:splitPlayers(total,players,livePauseSpans(l,now),livePayers(l))};
 }
 function liveWorkerSplit(l,pool,now){
   const workers=liveWorkerSpans(l,now);
@@ -485,7 +499,7 @@ function liveWorkerSplit(l,pool,now){
 
 /* ======================= ИТОГ СМЕНЫ (черновик) ======================= */
 // Один расчет на все пути: живая смена, ручная запись прошедшей и правка записанной.
-// Черновик: {start,end, pauses:[{s,e}], discount, note, workers:[{id,spans|null}], customers:[{id,spans|null,paid}], payer}
+// Черновик: {start,end, pauses:[{s,e}], discount, note, workers:[{id,spans|null}], customers:[{id,spans|null,paid}], payers:[id]}
 // spans=null — человек был всю смену.
 function spansToSave(spans,w){
   if(!w || !spans.length || (spans.length===1 && spans[0].s===w.s && spans[0].e===w.e)) return [];
@@ -500,13 +514,13 @@ function draftCalc(d){
   const workers=d.workers.map(p=>({id:p.id,spans:cut(p)}));
   const players=d.customers.map(p=>({id:p.id,spans:cut(p)}));
   const wres=splitWorkers(c.total/2,workers,pauses);
-  const cres=splitPlayers(c.total,players,pauses,d.payer||null);
+  const cres=splitPlayers(c.total,players,pauses,d.payers||(d.payer?[d.payer]:[]));
   const wrows=wres.map(r=>({worker_id:r.id, share:r.amount, spans:spansToSave(workers.find(p=>p.id===r.id).spans,w)}));
   const crows=cres.map(function(r){
     const src=d.customers.find(p=>p.id===r.id)||{};
     const paid=src.paid==='all'?r.amount:Math.min(Math.max(Number(src.paid)||0,0),r.amount);
     return {customer_id:r.id, amount:r.amount, share:r.share, spans:spansToSave(players.find(p=>p.id===r.id).spans,w),
-            paid_by:(d.payer && r.id!==d.payer && r.covered>0.004)?d.payer:null, paid_amount:Math.round(paid*100)/100, covered:r.covered};
+            paid_by:(r.covered>0.004&&r.by)?r.by:null, paid_amount:Math.round(paid*100)/100, covered:r.covered};
   });
   const row={ work_date:date, start_time:khTimeSec(d.start), hours:h, total:c.total, kassa:c.kassa,
     per_worker:c.perWorker, per_customer:c.perCustomer, note:(d.note||'').trim()||null,
@@ -536,7 +550,7 @@ const draftFromLive=l=>{
     pauses:livePauseSpans(l,end), discount:Number(l.discount)||0, note:l.note||'',
     workers:liveWorkerSpans(l,end).map(x=>({id:x.id,spans:x.spans})),
     customers:livePlayerSpans(l,end).map(x=>({id:x.id,spans:x.spans,paid:null})),
-    payer:l.payer_id||null };
+    payers:livePayers(l) };
 };
 function draftFromShift(s){
   const start=shiftStart(s), end=shiftEndMs(s);
@@ -548,7 +562,7 @@ function draftFromShift(s){
     discount:Number(s.discount)||0, note:s.note||'',
     workers:(s.workerLinks&&s.workerLinks.length?s.workerLinks:s.workerIds.map(id=>({id:id,spans:[]}))).map(w=>({id:w.id,spans:sp(w.spans)})),
     customers:(s.custLinks||[]).map(l=>({id:l.id,spans:sp(l.spans),paid:l.paidAmt||0})),
-    payer:((s.custLinks||[]).find(l=>l.paid_by)||{}).paid_by||null };
+    payers:shiftPayers(s) };
 }
 
 /* ======================= ОФЛАЙН: КЭШ И ОЧЕРЕДЬ ======================= */
