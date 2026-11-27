@@ -344,6 +344,32 @@ function chunkSplit(s,chunk){
   s.workerIds.forEach(id=>{ out.w[id]=(out.w[id]||0)+chunk*(Number(workerShare(s,id))||0)/T; });
   return out;
 }
+// куда оплата ушла на самом деле (payments.dest): пусто — по долям смены; 'workers' — всё забрали операторы
+// (между собой — по своим долям в смене); 'kassa' — всё отдали кассе
+function chunkActual(s,chunk,dest){
+  const exp=chunkSplit(s,chunk); if(!dest) return exp;
+  const out={kassa:0,w:{}}, ws=Object.keys(exp.w), sum=ws.reduce((a,k)=>a+exp.w[k],0);
+  if(dest==='kassa' || !ws.length){ out.kassa=chunk; ws.forEach(k=>out.w[k]=0); return out; }
+  ws.forEach(k=>out.w[k]=sum>0?chunk*exp.w[k]/sum:chunk/ws.length);
+  return out;
+}
+// оплата целиком: как должна была разойтись (exp) и как разошлась (act)
+function paySplit(p){
+  const exp={kassa:0,w:{}}, act={kassa:0,w:{}};
+  (p.alloc||[]).forEach(function(a){ const s=S.shifts.find(x=>x.id===a.shift_id); if(!s) return;
+    addSplit(exp,chunkSplit(s,Number(a.amount)||0)); addSplit(act,chunkActual(s,Number(a.amount)||0,p.dest||null)); });
+  return {exp:exp, act:act};
+}
+// кто кому остался должен из-за оплат «не по долям»: kassa > 0 — кассе недодано, w[id] > 0 — у оператора лишние
+function destBalance(){
+  const r=v=>Math.round(v*100)/100, out={kassa:0,w:{},pays:[]};
+  (S.payments||[]).filter(p=>!p.undone_at&&p.dest).forEach(function(p){ const x=paySplit(p); out.pays.push(p);
+    out.kassa+=x.exp.kassa-x.act.kassa;
+    Object.keys(x.act.w).forEach(k=>out.w[k]=(out.w[k]||0)+x.act.w[k]-(x.exp.w[k]||0)); });
+  out.kassa=r(out.kassa); Object.keys(out.w).forEach(k=>out.w[k]=r(out.w[k]));
+  out.any=Math.abs(out.kassa)>0.004||Object.values(out.w).some(v=>Math.abs(v)>0.004);
+  return out;
+}
 function addSplit(acc,x){ acc.kassa+=x.kassa; Object.keys(x.w).forEach(k=>acc.w[k]=(acc.w[k]||0)+x.w[k]); return acc; }
 // что закроет оплата amount (как settle в базе): сначала смены, где он платит один, потом общие — от старых к новым; onlyShift — только эта смена
 function allocPreview(cid,amount,onlyShift){
@@ -390,6 +416,8 @@ function handDue(){
     else if(o.kind==='income') common-=o.amount;
   });
   kassa+=common/2;
+  // оплаты «не по долям»: недоданное кассе — к выдаче, лишнее у операторов — в минус
+  const db=destBalance(); kassa+=db.kassa; Object.keys(db.w).forEach(k=>w[k]=(w[k]||0)-db.w[k]);
   const ids=Object.keys(earned), base=ids.reduce((a,id)=>a+earned[id],0);
   ids.forEach(id=>{ w[id]=(w[id]||0)+common/2*(base>0?earned[id]/base:0); });
   const r=v=>Math.round(v*100)/100;
