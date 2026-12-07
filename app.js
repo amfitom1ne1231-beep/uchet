@@ -104,6 +104,8 @@ function attentionItems(){
     t:cName(d.id)+' должен '+m$(d.total),s:'уже '+Math.round((td-Date.parse(d.oldest+'T00:00Z'))/864e5)+' дн.'}));
   const pb=partsBalance(); if(pb.any) out.push({k:'dest',t:(pb.kassa>=0?'Кассе недодано ':'Операторам недодано ')+m$(Math.abs(pb.kassa)),
     s:Object.keys(pb.by).map(cName).join(', ')+' — '+(pb.kassa>=0?'отдал только операторам':'отдал только кассе')});
+  const tr=advTransfers(); if(tr.length) out.push({k:'dest',t:'Аванс зачтён — '+(tr[0].to==='workers'?'касса отдаёт операторам ':'операторы отдают кассе ')+m$(tr.filter(x=>x.to===tr[0].to).reduce((a,x)=>a+x.amount,0)),
+    s:tr.map(x=>cName(x.p.customer_id)).filter((v,i,a)=>a.indexOf(v)===i).join(', ')+' — нажми, когда отдадут'});
   const nc=S.shifts.filter(s=>!s.pending&&shiftStatus(s)==='none');
   if(nc.length) out.push({k:'nocust',id:nc.length===1?nc[0].id:null,t:nc.length===1?'Смена '+dayText(nc[0].work_date)+' без кастомеров':nc.length+' '+plural(nc.length,'смена','смены','смен')+' без кастомеров',s:'впиши, кто был'});
   const bad=queue.filter(q=>q.failed); if(bad.length) out.push({k:'queue',t:'Не записалось: '+bad.length,s:'разобраться'});
@@ -1063,8 +1065,8 @@ function shiftCardHTML(s){
 function moneyRowHTML(e){
   if(e.kind==='pay'){ const p=e.p, sh=(p.alloc||[]).map(a=>S.shifts.find(x=>x.id===a.shift_id)).filter(Boolean), atShift=p.note==='при сохранении смены';
     const tag=atShift?'при смене':p.note==='при правке смены'?'при правке':p.note==='перенос при правке смены'?'перенос':'';
-    return '<button class="mrow sheen" data-pay="'+p.id+'" style="'+sheenDelay()+'">'+avHTML(cName(p.customer_id),'s')+'<div class="mid"><div class="nm">'+esc(cName(p.customer_id))+' заплатил'+(tag?' <span class="tagp">'+tag+'</span>':'')+(p.dest?' <span class="tagp">'+destName(p.dest)+'</span>':'')+'</div>'+
-      '<div class="sm">'+(sh.length?'за '+sh.map(s=>dayText(s.work_date)).join(', '):'')+' · '+tHM(Date.parse(p.created_at))+(p.adjusted>0.004?' · поправка −'+m$(p.adjusted):'')+'</div></div><b class="plus">+'+m$(p.amount)+'</b></button>'; }
+    return '<button class="mrow sheen" data-pay="'+p.id+'" style="'+sheenDelay()+'">'+avHTML(cName(p.customer_id),'s')+'<div class="mid"><div class="nm">'+esc(cName(p.customer_id))+' заплатил'+(tag?' <span class="tagp">'+tag+'</span>':'')+(p.dest?' <span class="tagp">'+destName(p.dest)+'</span>':'')+(payHasAdv(p)?' <span class="tagp">аванс</span>':'')+'</div>'+
+      '<div class="sm">'+(sh.length||payHasAdv(p)?payAbout(p,sh):'')+' · '+tHM(Date.parse(p.created_at))+(p.adjusted>0.004?' · поправка −'+m$(p.adjusted):'')+'</div></div><b class="plus">+'+m$(p.amount)+'</b></button>'; }
   const o=e.o, t=o.kind==='payout'?'Выплата · '+wName(o.worker_id):o.kind==='expense'?'Выдача кассы':o.kind==='income'?'Оплата от кастомеров (старая запись)':'Долг до начала учёта';
   return '<button class="mrow" data-op="'+o.id+'"><div class="av s">'+(o.kind==='payout'||o.kind==='expense'?'↗':'↙')+'</div><div class="mid"><div class="nm">'+esc(t)+'</div><div class="sm">'+(o.note?esc(o.note):'вручную')+'</div></div>'+
     '<b>'+(o.kind==='payout'||o.kind==='expense'?'−':'')+m$(o.amount)+'</b></button>';
@@ -1226,10 +1228,11 @@ function peopleHTML(R){
         '<div class="sm">'+(x.n?Math.round(x.ms/36e5*10)/10+' ч · '+x.n+' '+plural(x.n,'смена','смены','смен'):'не сидел')+' · '+lastSeen(x.last)+'</div>'+
         activityStrip(x.all).replace('class="strip"','class="strip" style="--pc:'+personColor(x.name)+'"')+'</div>'+
         '<div class="rt">'+(debt?'<div class="sum" style="color:var(--debt)">'+moneyHTML(x.debt)+'</div><span class="st debt">'+(old>7?old+' дн.':'долг')+'</span>'
+          :advOf(x.id).total>0.004?'<div class="sum" style="color:var(--ok)">+'+moneyHTML(advOf(x.id).total)+'</div><span class="st ok">аванс</span>'
           :'<div class="sum">'+moneyHTML(x.brought)+'</div><span class="st none">принёс</span>')+'</div></div>'+
       '<div class="pdet'+(pplOpen===x.id?' open':'')+'"><div>'+
         (debt?x.items.map(it=>'<button class="kv" data-sh="'+it.s.id+'" style="width:100%"><span>'+dayLabel(it.s.work_date)+' · смена '+m$(it.s.total)+'</span><b>'+m$(it.due)+'</b></button>'+noteLine(it.s)).join(''):'')+
-        '<div style="display:flex;gap:8px;margin-top:8px">'+(debt&&!locked?'<button class="btn" data-settle style="height:44px;flex:1">Оплата</button>':custPays(x.id).length?'<button class="btn sec" data-settle style="height:44px;flex:1;margin-top:0">Оплаты</button>':'')+
+        '<div style="display:flex;gap:8px;margin-top:8px">'+(debt&&!locked?'<button class="btn" data-settle style="height:44px;flex:1">Оплата</button>':!locked?'<button class="btn sec" data-settle style="height:44px;flex:1;margin-top:0">Оплата</button>':custPays(x.id).length?'<button class="btn sec" data-settle style="height:44px;flex:1;margin-top:0">Оплаты</button>':'')+
         '<button class="btn sec" data-prof2 style="height:44px;flex:1;margin-top:0">Профиль ›</button></div></div></div>'+
       '</div></div>';
   }).join('');
@@ -1728,50 +1731,82 @@ function askExcess(sh,ex){
 /* ======================= РАСЧЁТ ======================= */
 // Оплата: сколько отдал — по умолчанию весь долг, можно вписать свою сумму. Видно, сколько выплачено и сколько осталось,
 // что закроется и кому сколько. Ниже — прежние оплаты: любую можно исправить или отменить (и когда долга уже нет).
+// за что оплата: смены и, если есть, незачтённый аванс
+const payAbout=(p,sh)=>[sh.length?'за '+sh.map(x=>dayText(x.work_date)).join(', '):'', payFree(p)>0.004?'аванс '+m$(payFree(p)):''].filter(Boolean).join(' · ')||(payHasAdv(p)?'аванс':'смена удалена');
+// Переплата: отдал больше долга. Каждый раз спрашиваем, что с лишними: остаются авансом (сам зачтётся в следующие смены)
+// или вернули сдачу (пишется только долг, в оплате пометка). У аванса — у кого он лежит.
+const HOLD=[['','По долям'],['workers','У операторов'],['kassa','В кассе']];
+const holdName=h=>h==='workers'?'у операторов':h==='kassa'?'в кассе':'по долям';
+const holdSegHTML=cur=>'<span class="cap" style="margin-top:10px">Аванс лежит</span><div class="segmini" data-hold>'+HOLD.map(d=>'<button data-h="'+d[0]+'" aria-pressed="'+((cur||'')===d[0])+'">'+d[1]+'</button>').join('')+'</div>';
+function overHTML(over,ov,o){
+  if(!(over>0.004)) return '';
+  if(o&&o.noDebt) return '<div class="card" style="padding:12px 14px;margin-top:12px"><div class="kv"><span>Аванс</span><b style="color:var(--ok)">+'+m$(over)+'</b></div>'+
+    '<div class="note" style="margin:2px 0 0">'+(o.pend?'Зачтётся, когда смена отправится.':'Долга нет — вся сумма останется за ним и сама зачтётся в следующие смены.')+'</div>'+holdSegHTML(ov.hold)+'</div>';
+  return '<div class="card" style="padding:12px 14px;margin-top:12px"><div class="kv"><span>Лишние — отдал больше долга</span><b>'+m$(over)+'</b></div>'+
+    '<div class="segmini" data-over style="margin-top:8px"><button data-o="adv" aria-pressed="'+(ov.mode==='adv')+'">Оставить авансом</button><button data-o="chg" aria-pressed="'+(ov.mode==='chg')+'">Вернули сдачу</button></div>'+
+    '<div class="note" style="margin:8px 0 0'+(ov.mode?'':';color:var(--debt)')+'">'+(ov.mode==='adv'?(o&&o.others>0.004?'Сначала закроет его другие долги ('+m$(o.others)+'), остальное останется авансом.':'Останется за ним и само зачтётся в следующие смены.')
+      :ov.mode==='chg'?'Запишется только долг, в оплате будет пометка про сдачу.':'Выбери, что с лишними.')+'</div>'+(ov.mode==='adv'?holdSegHTML(ov.hold):'')+'</div>';
+}
+function bindOver(b,ov,again){
+  b.querySelectorAll('[data-over] [data-o]').forEach(x=>x.onclick=()=>{ haptic('pick'); ov.mode=x.dataset.o; again(); });
+  b.querySelectorAll('[data-hold] [data-h]').forEach(x=>x.onclick=()=>{ haptic('pick'); ov.hold=x.dataset.h; again(); });
+}
+const changeNote=(over,amt)=>'сдача '+m$(over)+' с '+m$(amt);
 function paysListHTML(cid,n){
   const ps=custPays(cid); if(!ps.length) return '';
   return '<span class="cap">Уже платил'+(locked?'':' · нажми, чтобы исправить')+'</span><div class="card" style="padding:4px 14px">'+ps.slice(0,n).map(p=>{
       const d=khParts(Date.parse(p.created_at)), sh=(p.alloc||[]).map(a=>S.shifts.find(x=>x.id===a.shift_id)).filter(Boolean);
-      return '<button class="kv pay" data-pay="'+p.id+'"><span>'+dayLabel(d.d)+', '+d.t+'<em>'+(sh.length?'за '+sh.map(x=>dayText(x.work_date)).join(', '):'смена удалена')+'</em></span><b style="color:var(--ok)">+'+m$(p.amount)+'</b></button>'; }).join('')+'</div>'+
+      return '<button class="kv pay" data-pay="'+p.id+'"><span>'+dayLabel(d.d)+', '+d.t+'<em>'+payAbout(p,sh)+'</em></span><b style="color:var(--ok)">+'+m$(p.amount)+'</b></button>'; }).join('')+'</div>'+
     (ps.length>n?'<button class="btn ghost" data-allpays>Все оплаты · '+ps.length+' ›</button>':'');
 }
 function settleSheet(cid,dest0){
   let d=debts().find(x=>x.id===cid); const had=custPays(cid).length>0;
-  if(!d && !had) return toast(cName(cid)+' ничего не должен');
-  if(d && d.pendingOnly && !locked && !had) return toast('Смена ещё не отправлена — рассчитать можно, когда появится связь',true);
-  const sh=openSheet({detent:'full'}); let dest=dest0||'', amt=d?(dest?payCap(cid,dest):d.payable):0;
+  if(locked && !d && !had) return toast(cName(cid)+' ничего не должен');
+  const sh=openSheet({detent:'full'}); let dest=dest0||'', amt=d?(dest?payCap(cid,dest):d.payable):0; const ov={mode:'',hold:''};
   sh.push({title:cName(cid)+' · оплата', live:true, render(b){
     d=debts().find(x=>x.id===cid);
-    const full=d?d.payable:0, T=d?(dest?payCap(cid,dest):full):0, can=!locked&&T>0.004; amt=Math.min(amt>0?amt:T,T);
-    const om=openMoney(cid), give=can?amt:0, pv=T>0.004?allocPreview(cid,can?amt:T,null,dest):null, dp=debtParts(cid);
+    // free — оплата «по долям»: можно отдать больше долга (и вперёд, без долга)
+    const full=d?d.payable:0, T=d?(dest?payCap(cid,dest):full):0, free=!dest, can=!locked&&(T>0.004||free), noDebt=T<=0.004;
+    if(!free) amt=Math.min(amt>0?amt:T,T); else if(!(amt>0)) amt=T;
+    const toDebt=Math.min(amt,T), over=free?Math.max(0,r2(amt-T)):0, adv=advOf(cid), ready=amt>0.004&&(over<=0.004||noDebt||!!ov.mode);
+    const om=openMoney(cid), give=can?toDebt:0, pv=T>0.004?allocPreview(cid,can?toDebt:T,null,dest):null, dp=debtParts(cid);
     const tile=(v,l,cls)=>'<div class="tile'+(cls?' '+cls:'')+'"><b>'+v+'</b><span>'+l+'</span></div>';
-    b.innerHTML=(!d?'<div class="empty" style="padding:22px 10px 4px;color:var(--ok)">'+esc(cName(cid))+' ничего не должен ✓</div>':
-      (can?'<button class="amtbig edit" data-amt style="width:100%">'+moneyHTML(amt)+'</button>'+
-          '<div class="note" style="text-align:center;margin-top:0">отдаёт сейчас · нажми, чтобы изменить</div>'+
-          '<div class="quick"><button data-q="100">100</button><button data-q="200">200</button><button data-q="'+r2(T/2)+'">½</button><button data-q="'+T+'">всё</button></div>'
+    const quick=noDebt?[100,200,500]:[100,200,r2(T/2),T], qn=noDebt?['100','200','500']:['100','200','½','всё'];
+    b.innerHTML=(!d&&!can?'<div class="empty" style="padding:22px 10px 4px;color:var(--ok)">'+esc(cName(cid))+' ничего не должен ✓</div>':
+      (can?(!d?'<div class="note" style="text-align:center;color:var(--ok);margin-bottom:0">Долгов нет ✓ — можно принять деньги вперёд</div>':'')+
+          '<button class="amtbig edit" data-amt style="width:100%">'+moneyHTML(amt)+'</button>'+
+          '<div class="note" style="text-align:center;margin-top:0">'+(amt>0.004?'отдаёт сейчас · нажми, чтобы изменить':'нажми и впиши, сколько отдал')+'</div>'+
+          '<div class="quick">'+quick.map((q,i)=>'<button data-q="'+q+'">'+qn[i]+'</button>').join('')+'</div>'
         :'<div class="amtbig">'+moneyHTML(d.total)+'</div><div class="note" style="text-align:center">должен</div>'+
           (!locked&&full>0.004&&dest?'<div class="note" style="text-align:center;color:var(--debt)">'+(dest==='workers'?'Операторам он уже всё отдал — остался долг кассе':'Кассе он уже всё отдал — остался долг операторам')+'</div>'+destSegHTML(dest):''))+
-      '<div class="tiles" style="grid-template-columns:repeat(3,1fr)">'+tile(m$(om.charged),'насчитано')+tile(m$(om.paid+give),'выплачено',om.paid+give>0.004?'good':'')+tile(m$(om.due-give),can?'останется':'осталось',om.due-give>0.004?'warn':'')+'</div>'+
-      (d.pend>0.004?'<div class="note" style="text-align:center;color:var(--debt)">из них '+m$(d.pend)+' — по неотправленной смене, рассчитать после отправки</div>':'')+
+      (adv.total>0.004?'<div class="note" style="text-align:center;color:var(--ok)">уже есть аванс '+m$(adv.total)+' — сам зачтётся в следующие смены</div>':'')+
+      (d?'<div class="tiles" style="grid-template-columns:repeat(3,1fr)">'+tile(m$(om.charged),'насчитано')+tile(m$(om.paid+give),'выплачено',om.paid+give>0.004?'good':'')+tile(m$(om.due-give),can?'останется':'осталось',om.due-give>0.004?'warn':'')+'</div>'+
+        (d.pend>0.004?'<div class="note" style="text-align:center;color:var(--debt)">из них '+m$(d.pend)+' — по неотправленной смене, рассчитать после отправки</div>':''):'')+
+      (can?overHTML(over,ov,{noDebt:noDebt,pend:!!(d&&d.pend>0.004)}):'')+
       (pv?'<div class="card alloc">'+pv.items.map(it=>'<div class="kv"><span>'+(it.rest>0.004?'◐ ':'✓ ')+dayText(it.s.work_date)+' · '+m$(it.due)+'</span><b>'+(it.rest>0.004?'останется '+m$(it.rest):'закрыта')+'</b></div>'+noteLine(it.s)).join('')+'</div>':'')+
-      (can?'<div class="flowline">→ '+splitText(pv.split)+'</div>'+destSegHTML(dest)+
-        '<div class="note" style="text-align:center">из долга: операторам '+m$(dp.w)+' · кассе '+m$(dp.k)+'</div>'+
-        sliderHTML('протяни — получил '+m$(amt),'data-go'):''))+
+      (can?(pv?'<div class="flowline">→ '+splitText(pv.split)+'</div>'+destSegHTML(dest)+
+          '<div class="note" style="text-align:center">из долга: операторам '+m$(dp.w)+' · кассе '+m$(dp.k)+(free?'':' · больше можно только «По долям»')+'</div>':'')+
+        sliderHTML(ready?'протяни — получил '+m$(over>0.004&&!noDebt&&ov.mode==='chg'?T:amt):amt>0.004?'выбери: аванс или сдача':'впиши сумму','data-go'):''))+
       paysListHTML(cid,5)+
       '<button class="btn ghost" data-prof style="margin-top:8px">Профиль ›</button>';
-    const ab=b.querySelector('[data-amt]'); if(ab) ab.onclick=()=>pickAmount(sh,{title:'Сколько отдал',lead:(dest==='workers'?'Операторам он должен '+m$(T)+'.':dest==='kassa'?'Кассе он должен '+m$(T)+'.':'Не больше долга — '+m$(T)+'.')+' Остальное останется долгом.',value:amt,max:T,quick:[{l:'100',v:100},{l:'200',v:200},{l:'½',v:T/2},{l:'всё',v:T}],onPick:v=>{ if(v>0) amt=v; }});
-    const qk=b.querySelector('.quick'); if(qk) qk.onclick=e=>{ const q=e.target.closest('[data-q]'); if(!q) return; haptic('pick'); amt=Math.min(T,Number(q.dataset.q)); sh.top().render(); };
+    const ab=b.querySelector('[data-amt]'); if(ab) ab.onclick=()=>pickAmount(sh,{title:'Сколько отдал',lead:noDebt?'Долга нет — сумма останется авансом и сама зачтётся в следующие смены.':dest==='workers'?'Операторам он должен '+m$(T)+'. Остальное останется долгом.':dest==='kassa'?'Кассе он должен '+m$(T)+'. Остальное останется долгом.':'Долг — '+m$(T)+'. Меньше — остальное останется долгом. Больше — спрошу, что с лишними: аванс или сдача.',
+      value:amt,max:free?null:T,quick:quick.map((q,i)=>({l:qn[i],v:q})),onPick:v=>{ if(v>0) amt=v; }});
+    const qk=b.querySelector('.quick'); if(qk) qk.onclick=e=>{ const q=e.target.closest('[data-q]'); if(!q) return; haptic('pick'); amt=free?Number(q.dataset.q):Math.min(T,Number(q.dataset.q)); sh.top().render(); };
     b.querySelector('[data-prof]').onclick=()=>{ sh.close(); setTimeout(()=>profileSheet('c',cid),200); };
     bindDest(b,v=>{ dest=v; amt=0; sh.top().render(); });
+    bindOver(b,ov,()=>sh.top().render());
     b.querySelectorAll('[data-pay]').forEach(x=>x.onclick=()=>paymentSheet(x.dataset.pay));
     const ap=b.querySelector('[data-allpays]'); if(ap) ap.onclick=()=>{ sh.close(); histSeg='money'; histChip='p:'+cid; histPer='a'; histQ=''; searchOpen=false; histLimit=60; goTab('hist'); renderHist(); };
-    const sl=b.querySelector('[data-go]'); if(sl) bindSlider(sl,async()=>{
+    const sl=b.querySelector('[data-go]'); if(sl){ if(!ready) sl.classList.add('off'); bindSlider(sl,async()=>{
       if(!liveReady()) return;
-      const rest=r2(d.total-amt);
-      const {data,error}=await sb.rpc('pay',{p_customer:cid,p_amount:amt,p_dest:dest||null}); if(error) return fail(error,'Не рассчиталось');
+      if(!ready) return toast(amt>0.004?'Выбери, что с лишними: аванс или сдача':'Впиши сумму',true);
+      const chg=over>0.004&&!noDebt&&ov.mode==='chg', isAdv=over>0.004&&!chg, rest=r2((d?d.total:0)-toDebt);
+      const args=chg?{p_customer:cid,p_amount:T,p_dest:null,p_note:changeNote(over,amt)}:{p_customer:cid,p_amount:amt,p_dest:dest||null};
+      if(isAdv){ args.p_over='advance'; args.p_hold=ov.hold||null; }
+      const {data,error}=await sb.rpc('pay',args); if(error) return fail(error,'Не рассчиталось');
       sh.close(); showDone(); wave('rgba(78,166,114,.65)'); await reload();
-      offerUndo(cName(cid)+' отдал '+m$(amt)+(rest>0.004?' · осталось '+m$(rest):' · долгов нет'),{onUndo:async()=>{ const r=await sb.rpc('unsettle',{p_payment:data.id}); if(r.error) return fail(r.error); await reload(); toast('Оплата отменена'); }});
-    });
+      offerUndo(cName(cid)+' отдал '+m$(chg?T:amt)+(isAdv?' · аванс '+m$(over):chg?' · сдача '+m$(over):rest>0.004?' · осталось '+m$(rest):' · долгов нет'),{onUndo:async()=>{ const r=await sb.rpc('unsettle',{p_payment:data.id}); if(r.error) return fail(r.error); await reload(); toast('Оплата отменена'); }});
+    }); }
   }, onBack(){ sh.top().render(); }});
 }
 const refreshSheets=()=>sheets.forEach(x=>{ const t=x.top(); if(t&&t.spec.live) t.render(); });
@@ -1789,19 +1824,38 @@ async function setPayDest(p,d){
   if(error){ p.dest=was; refreshSheets(); return fail(error,'Не сохранилось'); }
   haptic('ok'); await reload();
 }
+async function setPayHold(p,h){
+  const was=p.hold||null, now=h||null; if(was===now||!liveReady()) return;
+  p.hold=now; refreshSheets();
+  const {error}=await sb.rpc('set_payment_hold',{p_payment:p.id,p_hold:now});
+  if(error){ p.hold=was; refreshSheets(); return fail(error,'Не сохранилось'); }
+  haptic('ok'); await reload();
+}
 // касса и операторы: кому люди недодали из-за оплат «только операторам» / «только кассе»
 function balanceSheet(){
   const sh=openSheet({detent:'half'});
   sh.push({title:'Касса и операторы', live:true, render(b){
-    const pb=partsBalance(), ids=Object.keys(pb.by).sort((x,y)=>Math.abs(pb.by[y])-Math.abs(pb.by[x]));
-    b.innerHTML=(pb.any?'<div class="amtbig">'+moneyHTML(Math.abs(pb.kassa))+'</div><div class="note" style="text-align:center">'+(pb.kassa>=0?'кассе недодано — операторы своё за эти смены уже получили':'операторам недодано — касса своё за эти смены уже получила')+'</div>'+
+    const pb=partsBalance(), ids=Object.keys(pb.by).sort((x,y)=>Math.abs(pb.by[y])-Math.abs(pb.by[x])), tr=advTransfers(), al=advList();
+    b.innerHTML=(tr.length?'<span class="cap">Аванс зачтён — рассчитаться между собой</span><div class="card" style="padding:4px 14px">'+tr.map((x,i)=>
+          '<div class="kv pay">'+avHTML(cName(x.p.customer_id),'xs')+'<span>'+(x.to==='workers'?'Касса → операторам':'Операторы → кассе')+'<em>аванс '+esc(cName(x.p.customer_id))+' лежал '+holdName(x.p.alloc.find(z=>z.adv&&z.shift_id===x.s.id).h)+', зачтён в смену '+dayText(x.s.work_date)+
+          (x.w?' · '+Object.keys(x.w).map(k=>esc(wName(k))+' '+m$(x.w[k])).join(', '):'')+'</em></span><b>'+m$(x.amount)+'</b>'+(locked?'':'<button class="pill" data-handed="'+i+'">Отдано</button>')+'</div>').join('')+'</div>':'')+
+      (pb.any?'<div class="amtbig">'+moneyHTML(Math.abs(pb.kassa))+'</div><div class="note" style="text-align:center">'+(pb.kassa>=0?'кассе недодано — операторы своё за эти смены уже получили':'операторам недодано — касса своё за эти смены уже получила')+'</div>'+
         '<div class="card" style="padding:4px 14px;margin-top:14px">'+ids.map(id=>'<button class="kv pay" data-c="'+id+'">'+avHTML(cName(id),'xs')+'<span>'+esc(cName(id))+'<em>'+(pb.by[id]>0?'должен кассе':'должен операторам')+' — нажми, чтобы принять оплату</em></span><b style="color:var(--debt)">'+m$(Math.abs(pb.by[id]))+'</b></button>').join('')+'</div>'+
         '<div class="note">Это часть их долга, а не отдельные деньги. Когда отдадут — прими оплату и выбери «'+(pb.kassa>=0?'Кассе':'Операторам')+'».</div>'
-      :'<div class="empty" style="color:var(--ok)">Всё сошлось ✓ — касса и операторы получили поровну</div>')+
+      :tr.length?'':'<div class="empty" style="color:var(--ok)">Всё сошлось ✓ — касса и операторы получили поровну</div>')+
+      (al.length?'<span class="cap">Авансы — ещё не отыграны</span><div class="card" style="padding:4px 14px">'+al.map(a=>'<button class="kv pay" data-adv="'+a.id+'">'+avHTML(cName(a.id),'xs')+'<span>'+esc(cName(a.id))+'<em>'+
+          ['','workers','kassa'].filter(h=>a.by[h]>0.004).map(h=>holdName(h)+' '+m$(a.by[h])).join(' · ')+'</em></span><b style="color:var(--ok)">+'+m$(a.total)+'</b></button>').join('')+'</div>':'')+
       (pb.pays.length?'<span class="cap">Оплаты не по долям</span><div class="card" style="padding:4px 14px">'+pb.pays.map(p=>{ const d=khParts(Date.parse(p.created_at));
         return '<button class="kv pay" data-pay="'+p.id+'">'+avHTML(cName(p.customer_id),'xs')+'<span>'+esc(cName(p.customer_id))+'<em>'+dayLabel(d.d)+', '+d.t+' · '+destName(p.dest)+'</em></span><b>'+m$(p.amount)+'</b></button>'; }).join('')+'</div>':'');
     b.querySelectorAll('[data-pay]').forEach(x=>x.onclick=()=>paymentSheet(x.dataset.pay));
+    b.querySelectorAll('[data-adv]').forEach(x=>x.onclick=()=>{ const id=x.dataset.adv; sh.close(); setTimeout(()=>settleSheet(id),220); });
     b.querySelectorAll('[data-c]').forEach(x=>x.onclick=()=>{ const id=x.dataset.c, dst=pb.by[id]>0?'kassa':'workers'; sh.close(); setTimeout(()=>settleSheet(id,dst),220); });
+    b.querySelectorAll('[data-handed]').forEach(x=>x.onclick=async()=>{ const t=tr[Number(x.dataset.handed)]; if(!t||!liveReady()) return;
+      const z=t.p.alloc.find(q=>q.adv&&q.shift_id===t.s.id); z.ok=true; haptic('ok'); refreshSheets(); renderAll();
+      const {error}=await sb.rpc('advance_handed',{p_payment:t.p.id,p_shift:t.s.id,p_ok:true});
+      if(error){ delete z.ok; refreshSheets(); renderAll(); return fail(error,'Не сохранилось'); }
+      await reload();
+      offerUndo((t.to==='workers'?'Касса отдала операторам ':'Операторы отдали кассе ')+m$(t.amount),{onUndo:async()=>{ const r=await sb.rpc('advance_handed',{p_payment:t.p.id,p_shift:t.s.id,p_ok:false}); if(r.error) return fail(r.error); await reload(); }}); });
   }});
 }
 // заметка к смене: у недоплаченной видна сразу — в окне смены, в долгах и в окне оплаты («отдаст 50 в пятницу»).
@@ -1865,26 +1919,34 @@ function settleShiftSheet(sid){
   }, onBack(){ sh.top().render(); }});
 }
 function settleOneInShift(s,l){
-  const sh=openSheet({detent:'half'}); let amt=due(l), dest='';
+  const sh=openSheet({detent:'half'}); let amt=due(l), dest=''; const ov={mode:'',hold:''};
   sh.push({title:cName(l.id)+' · '+dayText(s.work_date), render(b){
-    const cap=destCap(s,l,dest); amt=Math.min(amt>0?amt:cap,cap); const sp=chunkParts(s,l,amt,dest), paid0=Math.min(Number(l.paidAmt)||0,Number(l.amount)||0);
+    const cap=destCap(s,l,dest), free=!dest; if(!free) amt=Math.min(amt>0?amt:cap,cap); else if(!(amt>0)) amt=cap;
+    const toDebt=Math.min(amt,cap), over=free?Math.max(0,r2(amt-cap)):0, ready=amt>0.004&&(over<=0.004||!!ov.mode);
+    const dd=debts().find(x=>x.id===l.id), others=Math.max(0,r2((dd?dd.payable:0)-due(l)));
+    const sp=chunkParts(s,l,toDebt,dest), paid0=Math.min(Number(l.paidAmt)||0,Number(l.amount)||0);
     b.innerHTML='<button class="amtbig edit" data-amt style="width:100%">'+moneyHTML(amt)+'</button>'+
       '<div class="note" style="text-align:center;margin-top:0">отдаёт сейчас · нажми, чтобы изменить</div>'+
-      '<div class="flowline">выплачено <b>'+m$(paid0+amt)+'</b> из '+m$(l.amount)+' · осталось <b'+(due(l)-amt>0.004?' style="color:var(--debt)"':'')+'>'+m$(due(l)-amt)+'</b></div>'+
+      '<div class="flowline">выплачено <b>'+m$(paid0+toDebt)+'</b> из '+m$(l.amount)+' · осталось <b'+(due(l)-toDebt>0.004?' style="color:var(--debt)"':'')+'>'+m$(due(l)-toDebt)+'</b></div>'+
+      overHTML(over,ov,{others:others})+
       '<div class="flowline">'+(cap>0.004?'→ '+splitText(sp):'<span style="color:var(--debt)">'+(dest==='workers'?'Операторам за эту смену он уже всё отдал':'Кассе за эту смену он уже всё отдал')+'</span>')+'</div>'+destSegHTML(dest)+
-      sliderHTML('протяни — получил','data-go')+
+      sliderHTML(ready||!(amt>0.004)?'протяни — получил'+(over>0.004?' '+m$(ov.mode==='chg'?cap:amt):''):'выбери: аванс или сдача','data-go')+
       '<button class="btn ghost" data-note style="margin-top:8px">'+((S.shifts.find(x=>x.id===s.id)||s).note?'✎ '+esc((S.shifts.find(x=>x.id===s.id)||s).note):'＋ Заметка к смене')+'</button>';
     b.querySelector('[data-note]').onclick=()=>noteLevel(sh,s.id);
     bindDest(b,v=>{ dest=v; amt=0; sh.top().render(); });
-    if(cap<=0.004) b.querySelector('[data-go]').classList.add('off');
-    b.querySelector('[data-amt]').onclick=()=>pickAmount(sh,{title:'Сколько отдал',value:amt,max:cap,quick:[{l:'½',v:cap/2},{l:'всё',v:cap}],onPick:v=>{ if(v>0) amt=v; }});
+    bindOver(b,ov,()=>sh.top().render());
+    if(cap<=0.004||!ready) b.querySelector('[data-go]').classList.add('off');
+    b.querySelector('[data-amt]').onclick=()=>pickAmount(sh,{title:'Сколько отдал',lead:free?'Долг по смене — '+m$(cap)+'. Больше — спрошу, что с лишними: аванс или сдача.':'',value:amt,max:free?null:cap,quick:[{l:'½',v:cap/2},{l:'всё',v:cap}],onPick:v=>{ if(v>0) amt=v; }});
     bindSlider(b.querySelector('[data-go]'),async()=>{
       if(!liveReady()) return;
-      const rest=r2(due(l)-amt);
       if(!(amt>0.004)) return toast(dest==='workers'?'Операторам он уже всё отдал':'Кассе он уже всё отдал',true);
-      const {data,error}=await sb.rpc('pay',{p_customer:l.id,p_amount:amt,p_shift:s.id,p_dest:dest||null}); if(error) return fail(error);
+      if(!ready) return toast('Выбери, что с лишними: аванс или сдача',true);
+      const chg=over>0.004&&ov.mode==='chg', isAdv=over>0.004&&!chg, rest=r2(due(l)-toDebt);
+      const args=chg?{p_customer:l.id,p_amount:cap,p_shift:s.id,p_dest:null,p_note:changeNote(over,amt)}:{p_customer:l.id,p_amount:amt,p_shift:s.id,p_dest:dest||null};
+      if(isAdv){ args.p_over='advance'; args.p_hold=ov.hold||null; }
+      const {data,error}=await sb.rpc('pay',args); if(error) return fail(error);
       sh.close(); showDone(); await reload();
-      offerUndo(cName(l.id)+' отдал '+m$(amt)+(rest>0.004?' · осталось '+m$(rest):''),{onUndo:async()=>{ const r=await sb.rpc('unsettle',{p_payment:data.id}); await reload(); r.error?fail(r.error):toast('Расчёт отменён'); }});
+      offerUndo(cName(l.id)+' отдал '+m$(chg?cap:amt)+(isAdv?' · лишние '+m$(over)+' — аванс':chg?' · сдача '+m$(over):rest>0.004?' · осталось '+m$(rest):''),{onUndo:async()=>{ const r=await sb.rpc('unsettle',{p_payment:data.id}); await reload(); r.error?fail(r.error):toast('Расчёт отменён'); }});
     });
   }, onBack(){ sh.top().render(); }});
 }
@@ -1904,15 +1966,19 @@ function paymentSheet(pid){
     if(p.undone_at){ b.innerHTML='<div class="empty">Эта оплата отменена</div>'; return; }
     b.innerHTML='<div class="amtbig">'+moneyHTML(p.amount)+'</div><div class="note" style="text-align:center">'+dayLabel(khParts(Date.parse(p.created_at)).d)+', '+tHM(Date.parse(p.created_at))+(p.note?' · '+esc(p.note):'')+'</div>'+
       (p.adjusted>0.004?'<div class="note" style="text-align:center;color:var(--debt)">поправка при правке смены: −'+m$(p.adjusted)+' (было '+m$(Number(p.amount)+Number(p.adjusted))+')</div>':'')+
-      '<div class="card alloc">'+(p.alloc||[]).map(a=>{ const s=S.shifts.find(x=>x.id===a.shift_id); return '<div class="kv"><span>'+(s?dayText(s.work_date)+' · смена '+m$(s.total):'смена удалена')+'</span><b>'+m$(a.amount)+'</b></div>'; }).join('')+'</div>'+
-      '<span class="cap">Кому ушли деньги</span>'+(locked?'':destSegHTML(p.dest))+'<div class="flowline">→ '+splitText(paySplit(p))+'</div>'+
+      '<div class="card alloc">'+(p.alloc||[]).map(a=>{ const s=S.shifts.find(x=>x.id===a.shift_id); return '<div class="kv"><span>'+(s?dayText(s.work_date)+' · смена '+m$(s.total):'смена удалена')+(a.adv?' · из аванса':'')+'</span><b>'+m$(a.amount)+'</b></div>'; }).join('')+
+        (payFree(p)>0.004?'<div class="kv"><span>Аванс — ещё не зачтён</span><b style="color:var(--ok)">'+m$(payFree(p))+'</b></div>':'')+'</div>'+
+      ((p.alloc||[]).length?'<span class="cap">Кому ушли деньги</span>'+(locked||payHasAdv(p)?'':destSegHTML(p.dest))+'<div class="flowline">→ '+splitText(paySplit(p))+'</div>':'')+
+      (payHasAdv(p)?(locked?'<div class="note" style="text-align:center">Аванс лежит '+holdName(p.hold)+'</div>':holdSegHTML(p.hold))+
+        '<div class="note" style="text-align:center">Аванс сам закрывает его следующие смены'+(p.hold?'. Когда зачтётся — учёт покажет, сколько '+(p.hold==='kassa'?'касса отдаёт операторам':'операторы отдают кассе'):'')+'.</div>':'')+
       (p.dest==='workers'?'<div class="note" style="text-align:center">Оплата закрыла только долю операторов. Долю кассы за эти смены он ещё должен.</div>'
        :p.dest==='kassa'?'<div class="note" style="text-align:center">Оплата закрыла только долю кассы. Долю операторов за эти смены он ещё должен.</div>':'')+
       (locked?'':'<button class="btn sec" data-fix style="margin-top:16px">Изменить сумму</button><button class="btn red" data-un style="margin-top:8px">Отменить эту оплату</button>');
     bindDest(b,v=>setPayDest(p,v));
+    b.querySelectorAll('[data-hold] [data-h]').forEach(x=>x.onclick=()=>{ haptic('pick'); setPayHold(p,x.dataset.h); });
     const fx=b.querySelector('[data-fix]'); if(fx) fx.onclick=()=>{ if(!liveReady()) return;
       const was=Number(p.amount), pe=payEditPreview(p,was);
-      pickAmount(sh,{title:'Сколько отдал на самом деле',lead:'Записано '+m$(was)+'. Впиши, сколько '+esc(cName(p.customer_id))+' отдал: лишнее вернётся в долг'+(pe.max>was+0.004?', а если отдал больше — закроются ещё долги (не больше '+m$(pe.max)+')':'')+'.',
+      pickAmount(sh,{title:'Сколько отдал на самом деле',lead:'Записано '+m$(was)+'. Впиши, сколько '+esc(cName(p.customer_id))+' отдал: лишнее вернётся в долг'+(pe.max==null?', а если отдал больше — добавится к авансу':pe.max>was+0.004?', а если отдал больше — закроются ещё долги (не больше '+m$(pe.max)+')':'')+'.',
         value:was,max:pe.max,onPick:v=>{ if(v>0&&Math.abs(v-was)>0.004) changePayment(p,v); }}); };
     const un=b.querySelector('[data-un]'); if(un) un.onclick=()=>{ if(!liveReady()) return;
       sh.close(true); haptic('warn');
@@ -2021,11 +2087,11 @@ function profileSheet(k,id){
     const hrs=inP.reduce((a,x)=>a+x.ms,0), money=inP.reduce((a,x)=>a+x.amount,0);
     const tile=(v,l,cls)=>'<div class="tile'+(cls?' '+cls:'')+'"><b>'+v+'</b><span>'+l+'</span></div>';
     let h='<div class="phead">'+avHTML(k==='c'?cName(id):wName(id),'xl')+'<div><div class="t2" style="font-size:13.5px">'+(k==='c'?'кастомер':'оператор')+' · был '+lastSeen(all.length?all[0].s.work_date:null)+'</div>'+
-        (d?'<div class="pdebt">должен <b>'+m$(d.total)+'</b>'+(openMoney(id).paid>0.004?'<span class="t2" style="font-size:13.5px"> · выплачено '+m$(openMoney(id).paid)+' из '+m$(openMoney(id).charged)+'</span>':'')+'</div>':k==='c'?'<div class="pdebt ok">долгов нет ✓</div>':'<div class="pdebt ok">'+(w.tg_id?'Telegram привязан':'Telegram не привязан')+'</div>')+'</div></div>'+
+        (d?'<div class="pdebt">должен <b>'+m$(d.total)+'</b>'+(openMoney(id).paid>0.004?'<span class="t2" style="font-size:13.5px"> · выплачено '+m$(openMoney(id).paid)+' из '+m$(openMoney(id).charged)+'</span>':'')+'</div>':k==='c'?'<div class="pdebt ok">'+(advOf(id).total>0.004?'аванс <b>+'+m$(advOf(id).total)+'</b> — зачтётся в следующие смены':'долгов нет ✓')+'</div>':'<div class="pdebt ok">'+(w.tg_id?'Telegram привязан':'Telegram не привязан')+'</div>')+'</div></div>'+
       '<div class="segmini" style="margin-top:14px">'+[['w','Неделя'],['m','Месяц'],['a','Всё']].map(p=>'<button data-per="'+p[0]+'" aria-pressed="'+(per===p[0])+'">'+p[1]+'</button>').join('')+'</div>'+
       '<div class="tiles">'+tile(Math.round(hrs/36e5*10)/10,'часов')+tile(inP.length,plural(inP.length,'смена','смены','смен'))+
         tile(m$(money),k==='c'?'принёс':'заработал')+(k==='c'?tile(d?m$(d.total):'0 $','долг',d?'warn':''):tile(inP.length?Math.round(hrs/36e5/inP.length*10)/10:0,'ч в среднем'))+'</div>'+
-      (d&&!locked?'<button class="btn" data-settle style="margin-top:12px">Оплата · долг '+m$(d.total)+'</button>':k==='c'&&custPays(id).length?'<button class="btn sec" data-settle style="margin-top:12px">Оплаты · исправить или отменить</button>':'');
+      (d&&!locked?'<button class="btn" data-settle style="margin-top:12px">Оплата · долг '+m$(d.total)+'</button>':k==='c'&&!locked?'<button class="btn sec" data-settle style="margin-top:12px">Оплата · принять вперёд'+(custPays(id).length?' или исправить':'')+'</button>':k==='c'&&custPays(id).length?'<button class="btn sec" data-settle style="margin-top:12px">Оплаты</button>':'');
     // с кем обычно сидит / работает
     const mates={}; all.forEach(x=>(k==='c'?x.s.customerIds:x.s.workerIds).forEach(o=>{ if(o!==id) mates[o]=(mates[o]||0)+1; }));
     const top=Object.keys(mates).sort((p,q)=>mates[q]-mates[p]).slice(0,5);

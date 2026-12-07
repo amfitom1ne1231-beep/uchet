@@ -443,7 +443,32 @@ const custPays=cid=>(S.payments||[]).filter(p=>!p.undone_at&&p.customer_id===cid
 // исправили сумму оплаты: на сколько можно поднять (весь остальной долг человека) и что будет с долгом
 function payEditPreview(p,amount){
   const d=debts().find(x=>x.id===p.customer_id), free=d?d.payable:0, r=v=>Math.round(v*100)/100;
-  return {max:r(Number(p.amount)+free), debtAfter:r((d?d.total:0)+Number(p.amount)-amount)};
+  return {max:payFree(p)>0.004&&!p.dest?null:r(Number(p.amount)+free), debtAfter:r((d?d.total:0)+Number(p.amount)-amount)};
+}
+// ---- Аванс (payments.free) ----
+// Человек отдал больше долга (или вперёд, без долга): остаток оплаты лежит авансом и сам закрывает его следующие смены.
+// hold — у кого лежит: пусто — по долям, 'workers' — у операторов, 'kassa' — в кассе.
+const payFree=p=>p&&!p.undone_at?Math.max(0,Number(p.free)||0):0;
+const payHasAdv=p=>payFree(p)>0.004||(p.alloc||[]).some(x=>x.adv);
+// аванс человека: всего и где лежит
+function advOf(cid){
+  const by={'':0,workers:0,kassa:0}; let t=0;
+  (S.payments||[]).forEach(function(p){ if(p.customer_id!==cid) return; const f=payFree(p); if(f<=0.004) return; t+=f; by[p.hold||'']+=f; });
+  return {total:r2c(t), by:by};
+}
+// все незачтённые авансы: [{id, total, by}]
+function advList(){
+  const ids={}; (S.payments||[]).forEach(p=>{ if(payFree(p)>0.004) ids[p.customer_id]=1; });
+  return Object.keys(ids).map(id=>Object.assign({id:id},advOf(id))).sort((a,b)=>b.total-a.total);
+}
+// аванс зачтён в смену, а лежал не по долям: кто кому отдаёт (пока не отметили «отдано»)
+function advTransfers(){
+  const out=[];
+  (S.payments||[]).forEach(function(p){ if(p.undone_at) return;
+    (p.alloc||[]).forEach(function(x){ if(!x.adv||!x.h||x.ok) return; const s=S.shifts.find(z=>z.id===x.shift_id); if(!s) return;
+      const am=Number(x.amount)||0, w=Math.min(am,x.w!=null?Number(x.w):am*rwOf(s)), v=r2c(x.h==='kassa'?w:am-w); if(v<0.02) return;
+      out.push({p:p, s:s, to:x.h==='kassa'?'workers':'kassa', amount:v, w:x.h==='kassa'?splitWK(s,0,w).w:null}); }); });
+  return out;
 }
 // Что лежит «к выдаче» руками: смены без кастомеров и общие суммы из старых записей,
 // минус ручные выдачи и выплаты. В норме ноль — тогда ничего не показываем.
@@ -690,7 +715,7 @@ async function loadAll(){
   S={ workers:w, customers:c,
     live:(lv||[]).map(x=>Object.assign({},x,{discount:Number(x.discount)||0})),
     ops:o.map(x=>Object.assign({},x,{amount:Number(x.amount)})),
-    payments:(pay||[]).map(x=>Object.assign({},x,{amount:Number(x.amount)})),
+    payments:(pay||[]).map(x=>Object.assign({},x,{amount:Number(x.amount),free:Number(x.free)||0})),
     shifts:s.map(x=>normShift(x,swBy[x.id]||[],scBy[x.id]||[])) };
   offlineData=false;
   applyPending();
