@@ -461,15 +461,6 @@ function advList(){
   const ids={}; (S.payments||[]).forEach(p=>{ if(payFree(p)>0.004) ids[p.customer_id]=1; });
   return Object.keys(ids).map(id=>Object.assign({id:id},advOf(id))).sort((a,b)=>b.total-a.total);
 }
-// аванс зачтён в смену, а лежал не по долям: кто кому отдаёт (пока не отметили «отдано»)
-function advTransfers(){
-  const out=[];
-  (S.payments||[]).forEach(function(p){ if(p.undone_at) return;
-    (p.alloc||[]).forEach(function(x){ if(!x.adv||!x.h||x.ok) return; const s=S.shifts.find(z=>z.id===x.shift_id); if(!s) return;
-      const am=Number(x.amount)||0, w=Math.min(am,x.w!=null?Number(x.w):am*rwOf(s)), v=r2c(x.h==='kassa'?w:am-w); if(v<0.02) return;
-      out.push({p:p, s:s, to:x.h==='kassa'?'workers':'kassa', amount:v, w:x.h==='kassa'?splitWK(s,0,w).w:null}); }); });
-  return out;
-}
 // Что лежит «к выдаче» руками: смены без кастомеров и общие суммы из старых записей,
 // минус ручные выдачи и выплаты. В норме ноль — тогда ничего не показываем.
 function handDue(){

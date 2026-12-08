@@ -104,8 +104,6 @@ function attentionItems(){
     t:cName(d.id)+' должен '+m$(d.total),s:'уже '+Math.round((td-Date.parse(d.oldest+'T00:00Z'))/864e5)+' дн.'}));
   const pb=partsBalance(); if(pb.any) out.push({k:'dest',t:(pb.kassa>=0?'Кассе недодано ':'Операторам недодано ')+m$(Math.abs(pb.kassa)),
     s:Object.keys(pb.by).map(cName).join(', ')+' — '+(pb.kassa>=0?'отдал только операторам':'отдал только кассе')});
-  const tr=advTransfers(); if(tr.length) out.push({k:'dest',t:'Аванс зачтён — '+(tr[0].to==='workers'?'касса отдаёт операторам ':'операторы отдают кассе ')+m$(tr.filter(x=>x.to===tr[0].to).reduce((a,x)=>a+x.amount,0)),
-    s:tr.map(x=>cName(x.p.customer_id)).filter((v,i,a)=>a.indexOf(v)===i).join(', ')+' — нажми, когда отдадут'});
   const nc=S.shifts.filter(s=>!s.pending&&shiftStatus(s)==='none');
   if(nc.length) out.push({k:'nocust',id:nc.length===1?nc[0].id:null,t:nc.length===1?'Смена '+dayText(nc[0].work_date)+' без кастомеров':nc.length+' '+plural(nc.length,'смена','смены','смен')+' без кастомеров',s:'впиши, кто был'});
   const bad=queue.filter(q=>q.failed); if(bad.length) out.push({k:'queue',t:'Не записалось: '+bad.length,s:'разобраться'});
@@ -1835,14 +1833,11 @@ async function setPayHold(p,h){
 function balanceSheet(){
   const sh=openSheet({detent:'half'});
   sh.push({title:'Касса и операторы', live:true, render(b){
-    const pb=partsBalance(), ids=Object.keys(pb.by).sort((x,y)=>Math.abs(pb.by[y])-Math.abs(pb.by[x])), tr=advTransfers(), al=advList();
-    b.innerHTML=(tr.length?'<span class="cap">Аванс зачтён — рассчитаться между собой</span><div class="card" style="padding:4px 14px">'+tr.map((x,i)=>
-          '<div class="kv pay">'+avHTML(cName(x.p.customer_id),'xs')+'<span>'+(x.to==='workers'?'Касса → операторам':'Операторы → кассе')+'<em>аванс '+esc(cName(x.p.customer_id))+' лежал '+holdName(x.p.alloc.find(z=>z.adv&&z.shift_id===x.s.id).h)+', зачтён в смену '+dayText(x.s.work_date)+
-          (x.w?' · '+Object.keys(x.w).map(k=>esc(wName(k))+' '+m$(x.w[k])).join(', '):'')+'</em></span><b>'+m$(x.amount)+'</b>'+(locked?'':'<button class="pill" data-handed="'+i+'">Отдано</button>')+'</div>').join('')+'</div>':'')+
-      (pb.any?'<div class="amtbig">'+moneyHTML(Math.abs(pb.kassa))+'</div><div class="note" style="text-align:center">'+(pb.kassa>=0?'кассе недодано — операторы своё за эти смены уже получили':'операторам недодано — касса своё за эти смены уже получила')+'</div>'+
+    const pb=partsBalance(), ids=Object.keys(pb.by).sort((x,y)=>Math.abs(pb.by[y])-Math.abs(pb.by[x])), al=advList();
+    b.innerHTML=(pb.any?'<div class="amtbig">'+moneyHTML(Math.abs(pb.kassa))+'</div><div class="note" style="text-align:center">'+(pb.kassa>=0?'кассе недодано — операторы своё за эти смены уже получили':'операторам недодано — касса своё за эти смены уже получила')+'</div>'+
         '<div class="card" style="padding:4px 14px;margin-top:14px">'+ids.map(id=>'<button class="kv pay" data-c="'+id+'">'+avHTML(cName(id),'xs')+'<span>'+esc(cName(id))+'<em>'+(pb.by[id]>0?'должен кассе':'должен операторам')+' — нажми, чтобы принять оплату</em></span><b style="color:var(--debt)">'+m$(Math.abs(pb.by[id]))+'</b></button>').join('')+'</div>'+
         '<div class="note">Это часть их долга, а не отдельные деньги. Когда отдадут — прими оплату и выбери «'+(pb.kassa>=0?'Кассе':'Операторам')+'».</div>'
-      :tr.length?'':'<div class="empty" style="color:var(--ok)">Всё сошлось ✓ — касса и операторы получили поровну</div>')+
+      :'<div class="empty" style="color:var(--ok)">Всё сошлось ✓ — касса и операторы получили поровну</div>')+
       (al.length?'<span class="cap">Авансы — ещё не отыграны</span><div class="card" style="padding:4px 14px">'+al.map(a=>'<button class="kv pay" data-adv="'+a.id+'">'+avHTML(cName(a.id),'xs')+'<span>'+esc(cName(a.id))+'<em>'+
           ['','workers','kassa'].filter(h=>a.by[h]>0.004).map(h=>holdName(h)+' '+m$(a.by[h])).join(' · ')+'</em></span><b style="color:var(--ok)">+'+m$(a.total)+'</b></button>').join('')+'</div>':'')+
       (pb.pays.length?'<span class="cap">Оплаты не по долям</span><div class="card" style="padding:4px 14px">'+pb.pays.map(p=>{ const d=khParts(Date.parse(p.created_at));
@@ -1850,12 +1845,6 @@ function balanceSheet(){
     b.querySelectorAll('[data-pay]').forEach(x=>x.onclick=()=>paymentSheet(x.dataset.pay));
     b.querySelectorAll('[data-adv]').forEach(x=>x.onclick=()=>{ const id=x.dataset.adv; sh.close(); setTimeout(()=>settleSheet(id),220); });
     b.querySelectorAll('[data-c]').forEach(x=>x.onclick=()=>{ const id=x.dataset.c, dst=pb.by[id]>0?'kassa':'workers'; sh.close(); setTimeout(()=>settleSheet(id,dst),220); });
-    b.querySelectorAll('[data-handed]').forEach(x=>x.onclick=async()=>{ const t=tr[Number(x.dataset.handed)]; if(!t||!liveReady()) return;
-      const z=t.p.alloc.find(q=>q.adv&&q.shift_id===t.s.id); z.ok=true; haptic('ok'); refreshSheets(); renderAll();
-      const {error}=await sb.rpc('advance_handed',{p_payment:t.p.id,p_shift:t.s.id,p_ok:true});
-      if(error){ delete z.ok; refreshSheets(); renderAll(); return fail(error,'Не сохранилось'); }
-      await reload();
-      offerUndo((t.to==='workers'?'Касса отдала операторам ':'Операторы отдали кассе ')+m$(t.amount),{onUndo:async()=>{ const r=await sb.rpc('advance_handed',{p_payment:t.p.id,p_shift:t.s.id,p_ok:false}); if(r.error) return fail(r.error); await reload(); }}); });
   }});
 }
 // заметка к смене: у недоплаченной видна сразу — в окне смены, в долгах и в окне оплаты («отдаст 50 в пятницу»).
@@ -1970,7 +1959,7 @@ function paymentSheet(pid){
         (payFree(p)>0.004?'<div class="kv"><span>Аванс — ещё не зачтён</span><b style="color:var(--ok)">'+m$(payFree(p))+'</b></div>':'')+'</div>'+
       ((p.alloc||[]).length?'<span class="cap">Кому ушли деньги</span>'+(locked||payHasAdv(p)?'':destSegHTML(p.dest))+'<div class="flowline">→ '+splitText(paySplit(p))+'</div>':'')+
       (payHasAdv(p)?(locked?'<div class="note" style="text-align:center">Аванс лежит '+holdName(p.hold)+'</div>':holdSegHTML(p.hold))+
-        '<div class="note" style="text-align:center">Аванс сам закрывает его следующие смены'+(p.hold?'. Когда зачтётся — учёт покажет, сколько '+(p.hold==='kassa'?'касса отдаёт операторам':'операторы отдают кассе'):'')+'.</div>':'')+
+        '<div class="note" style="text-align:center">Аванс сам закрывает его следующие смены — касса и операторы закрываются по долям, как при обычной оплате.</div>':'')+
       (p.dest==='workers'?'<div class="note" style="text-align:center">Оплата закрыла только долю операторов. Долю кассы за эти смены он ещё должен.</div>'
        :p.dest==='kassa'?'<div class="note" style="text-align:center">Оплата закрыла только долю кассы. Долю операторов за эти смены он ещё должен.</div>':'')+
       (locked?'':'<button class="btn sec" data-fix style="margin-top:16px">Изменить сумму</button><button class="btn red" data-un style="margin-top:8px">Отменить эту оплату</button>');
