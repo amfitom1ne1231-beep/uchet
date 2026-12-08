@@ -1732,22 +1732,18 @@ function askExcess(sh,ex){
 // за что оплата: смены и, если есть, незачтённый аванс
 const payAbout=(p,sh)=>[sh.length?'за '+sh.map(x=>dayText(x.work_date)).join(', '):'', payFree(p)>0.004?'аванс '+m$(payFree(p)):''].filter(Boolean).join(' · ')||(payHasAdv(p)?'аванс':'смена удалена');
 // Переплата: отдал больше долга. Каждый раз спрашиваем, что с лишними: остаются авансом (сам зачтётся в следующие смены)
-// или вернули сдачу (пишется только долг, в оплате пометка). У аванса — у кого он лежит.
-const HOLD=[['','По долям'],['workers','У операторов'],['kassa','В кассе']];
-const holdName=h=>h==='workers'?'у операторов':h==='kassa'?'в кассе':'по долям';
-const holdSegHTML=cur=>'<span class="cap" style="margin-top:10px">Аванс лежит</span><div class="segmini" data-hold>'+HOLD.map(d=>'<button data-h="'+d[0]+'" aria-pressed="'+((cur||'')===d[0])+'">'+d[1]+'</button>').join('')+'</div>';
+// или вернули сдачу (пишется только долг, в оплате пометка).
 function overHTML(over,ov,o){
   if(!(over>0.004)) return '';
   if(o&&o.noDebt) return '<div class="card" style="padding:12px 14px;margin-top:12px"><div class="kv"><span>Аванс</span><b style="color:var(--ok)">+'+m$(over)+'</b></div>'+
-    '<div class="note" style="margin:2px 0 0">'+(o.pend?'Зачтётся, когда смена отправится.':'Долга нет — вся сумма останется за ним и сама зачтётся в следующие смены.')+'</div>'+holdSegHTML(ov.hold)+'</div>';
+    '<div class="note" style="margin:2px 0 0">'+(o.pend?'Зачтётся, когда смена отправится.':'Долга нет — вся сумма останется за ним и сама зачтётся в следующие смены.')+'</div></div>';
   return '<div class="card" style="padding:12px 14px;margin-top:12px"><div class="kv"><span>Лишние — отдал больше долга</span><b>'+m$(over)+'</b></div>'+
     '<div class="segmini" data-over style="margin-top:8px"><button data-o="adv" aria-pressed="'+(ov.mode==='adv')+'">Оставить авансом</button><button data-o="chg" aria-pressed="'+(ov.mode==='chg')+'">Вернули сдачу</button></div>'+
     '<div class="note" style="margin:8px 0 0'+(ov.mode?'':';color:var(--debt)')+'">'+(ov.mode==='adv'?(o&&o.others>0.004?'Сначала закроет его другие долги ('+m$(o.others)+'), остальное останется авансом.':'Останется за ним и само зачтётся в следующие смены.')
-      :ov.mode==='chg'?'Запишется только долг, в оплате будет пометка про сдачу.':'Выбери, что с лишними.')+'</div>'+(ov.mode==='adv'?holdSegHTML(ov.hold):'')+'</div>';
+      :ov.mode==='chg'?'Запишется только долг, в оплате будет пометка про сдачу.':'Выбери, что с лишними.')+'</div></div>';
 }
 function bindOver(b,ov,again){
   b.querySelectorAll('[data-over] [data-o]').forEach(x=>x.onclick=()=>{ haptic('pick'); ov.mode=x.dataset.o; again(); });
-  b.querySelectorAll('[data-hold] [data-h]').forEach(x=>x.onclick=()=>{ haptic('pick'); ov.hold=x.dataset.h; again(); });
 }
 const changeNote=(over,amt)=>'сдача '+m$(over)+' с '+m$(amt);
 function paysListHTML(cid,n){
@@ -1760,7 +1756,7 @@ function paysListHTML(cid,n){
 function settleSheet(cid,dest0){
   let d=debts().find(x=>x.id===cid); const had=custPays(cid).length>0;
   if(locked && !d && !had) return toast(cName(cid)+' ничего не должен');
-  const sh=openSheet({detent:'full'}); let dest=dest0||'', amt=d?(dest?payCap(cid,dest):d.payable):0; const ov={mode:'',hold:''};
+  const sh=openSheet({detent:'full'}); let dest=dest0||'', amt=d?(dest?payCap(cid,dest):d.payable):0; const ov={mode:''};
   sh.push({title:cName(cid)+' · оплата', live:true, render(b){
     d=debts().find(x=>x.id===cid);
     // free — оплата «по долям»: можно отдать больше долга (и вперёд, без долга)
@@ -1800,7 +1796,7 @@ function settleSheet(cid,dest0){
       if(!ready) return toast(amt>0.004?'Выбери, что с лишними: аванс или сдача':'Впиши сумму',true);
       const chg=over>0.004&&!noDebt&&ov.mode==='chg', isAdv=over>0.004&&!chg, rest=r2((d?d.total:0)-toDebt);
       const args=chg?{p_customer:cid,p_amount:T,p_dest:null,p_note:changeNote(over,amt)}:{p_customer:cid,p_amount:amt,p_dest:dest||null};
-      if(isAdv){ args.p_over='advance'; args.p_hold=ov.hold||null; }
+      if(isAdv) args.p_over='advance';
       const {data,error}=await sb.rpc('pay',args); if(error) return fail(error,'Не рассчиталось');
       sh.close(); showDone(); wave('rgba(78,166,114,.65)'); await reload();
       offerUndo(cName(cid)+' отдал '+m$(chg?T:amt)+(isAdv?' · аванс '+m$(over):chg?' · сдача '+m$(over):rest>0.004?' · осталось '+m$(rest):' · долгов нет'),{onUndo:async()=>{ const r=await sb.rpc('unsettle',{p_payment:data.id}); if(r.error) return fail(r.error); await reload(); toast('Оплата отменена'); }});
@@ -1822,13 +1818,6 @@ async function setPayDest(p,d){
   if(error){ p.dest=was; refreshSheets(); return fail(error,'Не сохранилось'); }
   haptic('ok'); await reload();
 }
-async function setPayHold(p,h){
-  const was=p.hold||null, now=h||null; if(was===now||!liveReady()) return;
-  p.hold=now; refreshSheets();
-  const {error}=await sb.rpc('set_payment_hold',{p_payment:p.id,p_hold:now});
-  if(error){ p.hold=was; refreshSheets(); return fail(error,'Не сохранилось'); }
-  haptic('ok'); await reload();
-}
 // касса и операторы: кому люди недодали из-за оплат «только операторам» / «только кассе»
 function balanceSheet(){
   const sh=openSheet({detent:'half'});
@@ -1838,8 +1827,7 @@ function balanceSheet(){
         '<div class="card" style="padding:4px 14px;margin-top:14px">'+ids.map(id=>'<button class="kv pay" data-c="'+id+'">'+avHTML(cName(id),'xs')+'<span>'+esc(cName(id))+'<em>'+(pb.by[id]>0?'должен кассе':'должен операторам')+' — нажми, чтобы принять оплату</em></span><b style="color:var(--debt)">'+m$(Math.abs(pb.by[id]))+'</b></button>').join('')+'</div>'+
         '<div class="note">Это часть их долга, а не отдельные деньги. Когда отдадут — прими оплату и выбери «'+(pb.kassa>=0?'Кассе':'Операторам')+'».</div>'
       :'<div class="empty" style="color:var(--ok)">Всё сошлось ✓ — касса и операторы получили поровну</div>')+
-      (al.length?'<span class="cap">Авансы — ещё не отыграны</span><div class="card" style="padding:4px 14px">'+al.map(a=>'<button class="kv pay" data-adv="'+a.id+'">'+avHTML(cName(a.id),'xs')+'<span>'+esc(cName(a.id))+'<em>'+
-          ['','workers','kassa'].filter(h=>a.by[h]>0.004).map(h=>holdName(h)+' '+m$(a.by[h])).join(' · ')+'</em></span><b style="color:var(--ok)">+'+m$(a.total)+'</b></button>').join('')+'</div>':'')+
+      (al.length?'<span class="cap">Авансы — ещё не отыграны</span><div class="card" style="padding:4px 14px">'+al.map(a=>'<button class="kv pay" data-adv="'+a.id+'">'+avHTML(cName(a.id),'xs')+'<span>'+esc(cName(a.id))+'<em>сам зачтётся в следующие смены</em></span><b style="color:var(--ok)">+'+m$(a.total)+'</b></button>').join('')+'</div>':'')+
       (pb.pays.length?'<span class="cap">Оплаты не по долям</span><div class="card" style="padding:4px 14px">'+pb.pays.map(p=>{ const d=khParts(Date.parse(p.created_at));
         return '<button class="kv pay" data-pay="'+p.id+'">'+avHTML(cName(p.customer_id),'xs')+'<span>'+esc(cName(p.customer_id))+'<em>'+dayLabel(d.d)+', '+d.t+' · '+destName(p.dest)+'</em></span><b>'+m$(p.amount)+'</b></button>'; }).join('')+'</div>':'');
     b.querySelectorAll('[data-pay]').forEach(x=>x.onclick=()=>paymentSheet(x.dataset.pay));
@@ -1908,7 +1896,7 @@ function settleShiftSheet(sid){
   }, onBack(){ sh.top().render(); }});
 }
 function settleOneInShift(s,l){
-  const sh=openSheet({detent:'half'}); let amt=due(l), dest=''; const ov={mode:'',hold:''};
+  const sh=openSheet({detent:'half'}); let amt=due(l), dest=''; const ov={mode:''};
   sh.push({title:cName(l.id)+' · '+dayText(s.work_date), render(b){
     const cap=destCap(s,l,dest), free=!dest; if(!free) amt=Math.min(amt>0?amt:cap,cap); else if(!(amt>0)) amt=cap;
     const toDebt=Math.min(amt,cap), over=free?Math.max(0,r2(amt-cap)):0, ready=amt>0.004&&(over<=0.004||!!ov.mode);
@@ -1932,7 +1920,7 @@ function settleOneInShift(s,l){
       if(!ready) return toast('Выбери, что с лишними: аванс или сдача',true);
       const chg=over>0.004&&ov.mode==='chg', isAdv=over>0.004&&!chg, rest=r2(due(l)-toDebt);
       const args=chg?{p_customer:l.id,p_amount:cap,p_shift:s.id,p_dest:null,p_note:changeNote(over,amt)}:{p_customer:l.id,p_amount:amt,p_shift:s.id,p_dest:dest||null};
-      if(isAdv){ args.p_over='advance'; args.p_hold=ov.hold||null; }
+      if(isAdv) args.p_over='advance';
       const {data,error}=await sb.rpc('pay',args); if(error) return fail(error);
       sh.close(); showDone(); await reload();
       offerUndo(cName(l.id)+' отдал '+m$(chg?cap:amt)+(isAdv?' · лишние '+m$(over)+' — аванс':chg?' · сдача '+m$(over):rest>0.004?' · осталось '+m$(rest):''),{onUndo:async()=>{ const r=await sb.rpc('unsettle',{p_payment:data.id}); await reload(); r.error?fail(r.error):toast('Расчёт отменён'); }});
@@ -1958,13 +1946,13 @@ function paymentSheet(pid){
       '<div class="card alloc">'+(p.alloc||[]).map(a=>{ const s=S.shifts.find(x=>x.id===a.shift_id); return '<div class="kv"><span>'+(s?dayText(s.work_date)+' · смена '+m$(s.total):'смена удалена')+(a.adv?' · из аванса':'')+'</span><b>'+m$(a.amount)+'</b></div>'; }).join('')+
         (payFree(p)>0.004?'<div class="kv"><span>Аванс — ещё не зачтён</span><b style="color:var(--ok)">'+m$(payFree(p))+'</b></div>':'')+'</div>'+
       ((p.alloc||[]).length?'<span class="cap">Кому ушли деньги</span>'+(locked||payHasAdv(p)?'':destSegHTML(p.dest))+'<div class="flowline">→ '+splitText(paySplit(p))+'</div>':'')+
-      (payHasAdv(p)?(locked?'<div class="note" style="text-align:center">Аванс лежит '+holdName(p.hold)+'</div>':holdSegHTML(p.hold))+
+      (payHasAdv(p)?
         '<div class="note" style="text-align:center">Аванс сам закрывает его следующие смены — касса и операторы закрываются по долям, как при обычной оплате.</div>':'')+
       (p.dest==='workers'?'<div class="note" style="text-align:center">Оплата закрыла только долю операторов. Долю кассы за эти смены он ещё должен.</div>'
        :p.dest==='kassa'?'<div class="note" style="text-align:center">Оплата закрыла только долю кассы. Долю операторов за эти смены он ещё должен.</div>':'')+
       (locked?'':'<button class="btn sec" data-fix style="margin-top:16px">Изменить сумму</button><button class="btn red" data-un style="margin-top:8px">Отменить эту оплату</button>');
     bindDest(b,v=>setPayDest(p,v));
-    b.querySelectorAll('[data-hold] [data-h]').forEach(x=>x.onclick=()=>{ haptic('pick'); setPayHold(p,x.dataset.h); });
+
     const fx=b.querySelector('[data-fix]'); if(fx) fx.onclick=()=>{ if(!liveReady()) return;
       const was=Number(p.amount), pe=payEditPreview(p,was);
       pickAmount(sh,{title:'Сколько отдал на самом деле',lead:'Записано '+m$(was)+'. Впиши, сколько '+esc(cName(p.customer_id))+' отдал: лишнее вернётся в долг'+(pe.max==null?', а если отдал больше — добавится к авансу':pe.max>was+0.004?', а если отдал больше — закроются ещё долги (не больше '+m$(pe.max)+')':'')+'.',
