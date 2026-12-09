@@ -137,3 +137,16 @@
   .billboard-scene.is-current,.billboard-scene.is-current::after{animation:none}
   .billboard-scene.is-current::after{display:none}
 }
+
+/* оплата без сумм: отметка у игрока, строка про кассу / закрытие, сцена на табло */
+.pay-tag{margin-left:1px;padding:1px 6px;border-radius:9px;font-size:11.5px;font-weight:600;line-height:16px;white-space:nowrap}
+.pay-ok .pay-tag{color:var(--ok);background:rgba(78,166,114,.16)}
+.pay-kassa .pay-tag{color:var(--debt);background:rgba(217,164,65,.16)}
+.pay-wait .pay-tag{color:var(--t2);background:rgba(255,255,255,.08)}
+.pay-ok .av{box-shadow:0 0 0 1.5px var(--ok)}
+.pay-line{display:block;margin-top:10px;font-size:13px;font-weight:600}
+.pay-line.ok{color:var(--ok)}
+.pay-line.kassa{color:var(--debt)}
+.pay-list b.pay-ok{color:var(--ok)} .pay-list b.pay-kassa{color:var(--debt)} .pay-list b.pay-wait{color:var(--t2)}
+.scene-paid{color:var(--ok)}
+.scene-names{font-size:clamp(30px,8.5vw,56px);letter-spacing:-.04em}

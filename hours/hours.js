@@ -41,7 +41,8 @@ function linksByShift(rows, key) {
   const result = new Map();
   for (const row of rows) {
     if (!result.has(row.shift_id)) result.set(row.shift_id, []);
-    result.get(row.shift_id).push({id: row[key], spans: row.spans});
+    result.get(row.shift_id).push({id: row[key], spans: row.spans,
+      owes: row.owes, workers: row.workers, full: row.full, paidAt: row.paid_at ? Date.parse(row.paid_at) : null});
   }
   return result;
 }
@@ -109,14 +110,46 @@ function changesHTML(team, data) {
   }).join('');
 }
 
+// Оплата игрока в записанной смене, без сумм: ok — закрыл всё, kassa — операторам отдал, кассе нет, wait — ждём.
+function payState(link) {
+  if (!link || link.owes !== true) return null;
+  if (link.full) return {kind:'ok', short:'✓'+(link.paidAt ? ' '+dayText(khParts(link.paidAt).d) : ''),
+    text:'Оплатил'+(link.paidAt ? ' '+dayText(khParts(link.paidAt).d) : '')};
+  if (link.workers) return {kind:'kassa', short:'касса', text:'Операторам отдал, касса не выплачена'};
+  return {kind:'wait', short:'ждём', text:'Ждём оплату'};
+}
+
 function playersHTML(data, shift, key) {
   const players = data.groups[0].rows;
   if (!players.length) return '';
   const ids = shift.customerIds || shift.customer_ids || [];
-  return '<span class="shift-players"><span class="group-label">Игроки</span>' + players.map((player,i) =>
-    '<button type="button" class="player-chip" data-player="'+esc(ids[i])+'" data-source="'+esc(key)+'"><span class="av xs" aria-hidden="true" style="--pc:'+personColor(player.name)+'">'+
-    esc(initials(player.name))+'</span><span>'+esc(player.name)+'</span><b class="num">'+duration(data,player.ms)+'</b></button>'
-  ).join('')+'</span>';
+  return '<span class="shift-players"><span class="group-label">Игроки</span>' + players.map((player,i) => {
+    const pay = payState(shift.custLinks?.[i]);
+    return '<button type="button" class="player-chip'+(pay ? ' pay-'+pay.kind : '')+'" data-player="'+esc(ids[i])+'" data-source="'+esc(key)+'"'+
+      (pay ? ' aria-label="'+esc(player.name+', '+duration(data,player.ms)+'. '+pay.text)+'"' : '')+'><span class="av xs" aria-hidden="true" style="--pc:'+personColor(player.name)+'">'+
+      esc(initials(player.name))+'</span><span>'+esc(player.name)+'</span><b class="num">'+duration(data,player.ms)+'</b>'+
+      (pay ? '<small class="pay-tag num" aria-hidden="true">'+esc(pay.short)+'</small>' : '')+'</button>';
+  }).join('')+'</span>';
+}
+
+// Строка об оплате смены: кто не выплатил кассу; в архиве — когда смена закрыта и кем.
+function payLineHTML(shift) {
+  const links = (shift.custLinks || []).filter(link => link.owes === true);
+  if (!links.length) return '';
+  if (shift.archived) {
+    const last = Math.max(0, ...links.map(link => link.paidAt || 0));
+    const day = last ? khParts(last).d : '';
+    const who = day ? links.filter(link => link.paidAt && khParts(link.paidAt).d === day).map(link => cName(link.id)) : [];
+    return '<span class="pay-line ok">✓ Закрыта'+(day ? ' '+esc(dayText(day)) : '')+(who.length ? ' · '+esc(who.join(', ')) : '')+'</span>';
+  }
+  const kassa = links.filter(link => link.workers && !link.full).map(link => cName(link.id));
+  return kassa.length ? '<span class="pay-line kassa">Касса не выплачена · '+esc(kassa.join(', '))+'</span>' : '';
+}
+
+function payDetailHTML(shift) {
+  const rows = (shift.custLinks || []).map(link => [link, payState(link)]).filter(([,pay]) => pay);
+  return rows.length ? '<span class="cap">Оплата</span><div class="card pay-list">'+rows.map(([link,pay]) =>
+    '<div class="kv"><span>'+esc(cName(link.id))+'</span><b class="pay-'+pay.kind+'">'+esc(pay.text)+'</b></div>').join('')+'</div>' : '';
 }
 
 function extrasHTML(shift) {
@@ -148,6 +181,21 @@ function miniTimeline(shift,data,team) {
       '</time><span>'+esc(event.label)+'</span></span>').join('')+'</span>';
 }
 
+// Карточка, которую данные убрали (смену закрыли — уехала в архив): уходит вправо и схлопывается.
+// Только при обновлении данных; при переключении вкладок — сразу.
+let leaveAnimated = false;
+function leave(node) {
+  if (!leaveAnimated || reduceMotion.matches || !node.animate) { node.remove(); return; }
+  node.classList.add('leaving');
+  node.inert = true;
+  const height = node.offsetHeight + 'px';
+  node.style.overflow = 'hidden';
+  node.animate([{opacity:1,transform:'none',height},{opacity:0,transform:'translateX(64px)',height,offset:.55},
+    {opacity:0,transform:'translateX(64px)',height:'0px',marginTop:'0px',marginBottom:'0px',paddingTop:'0px',paddingBottom:'0px'}],
+    {duration:620,easing:'cubic-bezier(.32,.72,0,1)',fill:'forwards'}).onfinish = () => node.remove();
+}
+const staying = parent => [...parent.children].filter(node => !node.classList.contains('leaving'));
+
 function renderShifts(section, title, shifts, getAttendance, isLive) {
   if (!shifts.length) {
     if (section.firstChild) section.replaceChildren();
@@ -156,7 +204,7 @@ function renderShifts(section, title, shifts, getAttendance, isLive) {
   if (!section.firstChild) section.innerHTML = '<h2 class="cap"></h2><div class="shift-list"></div>';
   section.firstChild.textContent = title;
   const list = section.lastChild;
-  const previous = new Map([...list.children].map(card => [card.dataset.shift,card]));
+  const previous = new Map(staying(list).map(card => [card.dataset.shift,card]));
   const cards = shifts.map((shift, i) => {
     const data = getAttendance(shift);
     const date = shift.work_date || khParts(data.start).d;
@@ -173,7 +221,7 @@ function renderShifts(section, title, shifts, getAttendance, isLive) {
       '<span class="shift-range"><b class="num">' + range + '</b>' + (state ? '<small>' + state + '</small>' : '') + '</span>' +
       '<span class="shift-hours num">' + (data.open ? '<span class="live-clock" data-clock></span>' : duration(data,data.ms)) + '<span class="chev">›</span></span></span>' +
       (team.name ? '<span class="operator-line"><span class="group-label">Операторы</span><b>'+esc(team.name)+'</b></span>' : '') +
-      (isLive ? miniTimeline(shift,data,team) : changesHTML(team,data)) + extrasHTML(shift);
+      (isLive ? miniTimeline(shift,data,team) : changesHTML(team,data) + payLineHTML(shift)) + extrasHTML(shift);
     let card = previous.get(key);
     if (!card) {
       card = document.createElement('article');
@@ -189,8 +237,8 @@ function renderShifts(section, title, shifts, getAttendance, isLive) {
     if (card.rendered !== content) card.innerHTML = card.rendered = content;
     return card;
   });
-  for (const card of previous.values()) card.remove();
-  cards.forEach((card,i) => { if (list.children[i] !== card) list.insertBefore(card,list.children[i] || null); });
+  for (const card of previous.values()) isLive ? card.remove() : leave(card);
+  cards.forEach((card,i) => { const at = staying(list)[i]; if (at !== card) list.insertBefore(card,at || null); });
   if (isLive) paintClocks();
 }
 
@@ -244,7 +292,7 @@ function renderDetail() {
     (team.name ? '<div class="kv"><b>'+esc(team.name)+'</b></div>' : '');
   const html = (lineup ? '<span class="cap">Команда операторов</span><div class="card lineup">'+lineup+
     changesHTML(team,data)+'</div>' : '') + timeline +
-    attendanceHTML({...data,groups:[{...players,title:'Игроки'}]}) + extrasHTML(shift);
+    attendanceHTML({...data,groups:[{...players,title:'Игроки'}]}) + (isLive ? '' : payDetailHTML(shift)) + extrasHTML(shift);
   if (detailBody.rendered !== html) detailBody.innerHTML = detailBody.rendered = html;
 }
 
@@ -365,7 +413,7 @@ function renderHistory(shifts) {
     if (!days.has(shift.work_date)) days.set(shift.work_date,[]);
     days.get(shift.work_date).push(shift);
   }
-  const previous = new Map([...historySection.children].map(group => [group.dataset.day,group]));
+  const previous = new Map(staying(historySection).map(group => [group.dataset.day,group]));
   const groups = [...days].map(([date,entries]) => {
     const group = previous.get(date) ?? document.createElement('section');
     previous.delete(date);
@@ -380,9 +428,10 @@ function renderHistory(shifts) {
     group.firstChild.append(total);
     return group;
   });
-  for (const group of previous.values()) group.remove();
+  for (const group of previous.values()) leave(group);
   groups.forEach((group,i) => {
-    if (historySection.children[i] !== group) historySection.insertBefore(group,historySection.children[i] || null);
+    const at = staying(historySection)[i];
+    if (at !== group) historySection.insertBefore(group,at || null);
   });
 }
 
@@ -396,17 +445,20 @@ let billboardPaused = false;
 let runningIds = [];
 let previousRunning = new Map();
 let finishedScene;
+let paidScene;
+let previousPaid = null;
 let greetingUntil = 0;
 const sceneTitle = key => key === 'queue' ? 'К расчёту' : 'Текущая смена';
 
 function scheduleScene() {
   clearTimeout(sceneTimer);
   if (billboard.hidden || billboardPaused || document.hidden) return;
-  if (scene !== 'hello' && scene !== 'finished') return;
-  const until = scene === 'hello' ? greetingUntil : finishedScene?.until || 0;
+  if (scene !== 'hello' && scene !== 'finished' && scene !== 'paid') return;
+  const until = scene === 'hello' ? greetingUntil : scene === 'paid' ? paidScene?.until || 0 : finishedScene?.until || 0;
   sceneTimer = setTimeout(() => {
     greetingUntil = 0;
     finishedScene = null;
+    paidScene = null;
     selectScene(runningIds.at(-1) || 'queue');
     renderBillboard();
   },Math.max(0,until-Date.now()));
@@ -430,6 +482,7 @@ function selectScene(key) {
 function chooseScene(key) {
   greetingUntil = 0;
   finishedScene = null;
+  paidScene = null;
   selectScene(key);
   renderBillboard();
 }
@@ -493,6 +546,33 @@ function captureLiveChange() {
   runningIds = [...next.keys()].map(id=>'live-'+id);
 }
 
+const plural = (n,one,few,many) => n%10===1 && n%100!==11 ? one : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? few : many;
+
+// Кто-то закрыл смены (выплачено всё, вместе с кассой) с прошлого обновления — сцена на табло.
+function capturePaidChange() {
+  const next = new Map();
+  for (const shift of S.shifts) for (const link of shift.custLinks)
+    if (link.owes === true) next.set(shift.id+':'+link.id,{full:!!link.full,customer:link.id,date:shift.work_date});
+  const before = previousPaid;
+  previousPaid = next;
+  if (!before || greetingUntil || finishedScene) return;
+  const closed = new Map();
+  for (const [key,now] of next) {
+    const was = before.get(key);
+    if (!now.full || !was || was.full) continue;
+    if (!closed.has(now.customer)) closed.set(now.customer,[]);
+    closed.get(now.customer).push(now.date);
+  }
+  if (!closed.size) return;
+  const names = [...closed.keys()].map(cName);
+  const dates = [...closed.values()].flat().sort();
+  const count = dates.length;
+  const caption = (names.length > 1 ? 'закрыли ' : 'закрыл ') + (count === 1 ? 'смену '+dayText(dates[0]) :
+    count+' '+plural(count,'смену','смены','смен'));
+  paidScene = {names:names.join(' и '),caption,until:Date.now()+5200};
+  scene = 'paid';
+}
+
 function renderBillboard() {
   billboard.hidden = !receivedSnapshot;
   if (billboard.hidden) { clearTimeout(sceneTimer); billboard.sceneKeys=''; billboardScenes.replaceChildren(); return; }
@@ -502,6 +582,8 @@ function renderBillboard() {
   const oldest = pending.at(-1);
   const values = new Map();
   if (greetingUntil) values.set('hello','<span class="scene-label">'+dayText(date)+'</span><strong class="scene-greeting">'+esc(greeting())+'</strong>');
+  if (paidScene) values.set('paid','<span class="scene-label scene-paid">✓ Оплата</span><strong class="scene-value scene-names">'+
+    esc(paidScene.names)+'</strong><span class="scene-caption">'+esc(paidScene.caption)+'</span>');
   if (finishedScene) values.set('finished','<span class="scene-label">Смена завершена</span><strong class="scene-value num">'+
     duration(finishedScene.data,finishedScene.data.ms)+'</strong><span class="scene-caption">'+esc(finishedScene.team.name)+'</span>');
   for (const [id,shift] of previousRunning) {
@@ -597,6 +679,8 @@ function showConnect(message) {
   receivedSnapshot = false;
   greetingUntil=0;
   finishedScene=null;
+  paidScene=null;
+  previousPaid=null;
   previousRunning.clear();
   runningIds=[];
   stopRealtime();
@@ -664,8 +748,11 @@ async function refresh() {
       sendPresence(!document.hidden);
     }
     captureLiveChange();
+    capturePaidChange();
+    leaveAnimated = receivedSnapshot;
     receivedSnapshot = true;
     render();
+    leaveAnimated = false;
     subscribe(topic);
   } catch {
     controls.hidden = false;
