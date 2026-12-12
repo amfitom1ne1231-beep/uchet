@@ -842,3 +842,15 @@ html,body{background:#000}
 .cal .cd.on em{font-size:10.5px}
 .tagp,.hc2 .pend,.p1,.chart .val{font-size:11px}
 .crew .more{font-size:11.5px}
+
+/* ===== Этап 3: «Смена» ===== */
+/* под суммой — когда добавится следующий час: видно правило округления */
+.ringin .nx{font-size:12.5px;color:var(--t2);margin-top:3px;min-height:16px;font-variant-numeric:tabular-nums}
+.lcard.paused .ringin .nx{display:none}
+/* пауза на ленте — штриховка, а не чёрная дыра */
+.tl .tr i.p{background:repeating-linear-gradient(135deg,rgba(255,255,255,.34) 0 2px,rgba(255,255,255,.07) 2px 5px);box-shadow:none;border-radius:2px}
+.mini i{background:repeating-linear-gradient(135deg,rgba(0,0,0,.85) 0 2px,rgba(0,0,0,.35) 2px 4px)}
+/* «Начать сейчас»: время мелко под кнопкой, а не на кнопке */
+.startat{text-align:center;font-size:12.5px;color:var(--t2);margin-top:8px}
+/* один вид переключателей: выбранное — белое, как везде */
+.segmini button[aria-pressed="true"]{background:#fff;color:#000}

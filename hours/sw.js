@@ -1,6 +1,6 @@
-const CACHE = 'shift-hours-v16';
+const CACHE = 'shift-hours-v17';
 const SHELL = ['./', './hours.css?v=9', './hours.js?v=10', './manifest.webmanifest',
-  '../theme.css?v=2026-12-13.4', '../core.js?v=2026-12-13.4'];
+  '../theme.css?v=2026-12-13.5', '../core.js?v=2026-12-13.5'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));

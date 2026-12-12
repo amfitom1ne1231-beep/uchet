@@ -674,12 +674,11 @@ function liveCardHTML(l){
       (locked?'':'<button class="btn" data-open-fin style="margin-top:12px">Открыть итог</button>')+'</div>';
   }
   const ring='<svg viewBox="0 0 260 260" aria-hidden="true"><circle class="tr" cx="130" cy="130" r="120" fill="none" stroke-width="5"/>'+
-    '<circle class="pg zero" data-ring cx="130" cy="130" r="120" fill="none" stroke-width="5" stroke-linecap="round" stroke-dasharray="'+RC.toFixed(2)+'" stroke-dashoffset="'+RC.toFixed(2)+'"/>'+
-    '<line stroke-linecap="round" class="notch" x1="244" y1="130" x2="247" y2="130" stroke-width="2" transform="rotate(180 130 130)"/></svg>';
+    '<circle class="pg zero" data-ring cx="130" cy="130" r="120" fill="none" stroke-width="5" stroke-linecap="round" stroke-dasharray="'+RC.toFixed(2)+'" stroke-dashoffset="'+RC.toFixed(2)+'"/>'+'</svg>';
   const ws=l.worker_ids||[], cs=l.customer_ids||[];
   return '<div class="card lcard '+(paused?'paused':'')+'" data-live="'+l.id+'">'+
     '<div class="ringbox">'+ring+'<div class="ringin"><div class="clock num" data-clock>0:00:00</div>'+
-      '<div class="k">к оплате <b data-due></b></div><div class="pz num" data-pz></div></div></div>'+
+      '<div class="k">к оплате <b data-due></b></div><div class="nx" data-next></div><div class="pz num" data-pz></div></div></div>'+
     (locked?'':'<button class="pausebtn" data-pause>'+pauseBtnHTML(paused)+'</button>')+
     '<span class="cap">Кастомеры</span><div class="people">'+cs.map(id=>personHTML(l,id,'c')).join('')+
       (locked?'':'<button class="pp add" data-add="c" aria-label="Посадить кастомера"><div class="av">'+IC.plusL+'</div><div class="tm"></div></button>')+'</div>'+
@@ -715,11 +714,18 @@ function tickLive(){
     const l=(S.live||[]).find(x=>x.id===card.dataset.live); if(!l||l.finished_at) return;
     const now=nowMs(), played=livePlayed(l,now), x=liveSummary(l,now);
     odo(card.querySelector('[data-clock]'),clock(played));
-    const ring=card.querySelector('[data-ring]'), progress=(played%3600)/3600;
+    // кольцо — путь до следующего оплачиваемого часа: первые 30 мин до первого часа, дальше от :30 до :30
+    const ring=card.querySelector('[data-ring]'), progress=played<1800?played/1800:((played-1800)%3600)/3600;
     if(ring){ ring.classList.toggle('zero',progress===0); ring.style.strokeDashoffset=String(RC*(1-progress)); }
     const dueT=x.h+' ч · '+m$(x.c.total);
     const d1=card.querySelector('[data-due]'); if(d1 && d1.textContent!==dueT) d1.textContent=dueT;
     const md=card.querySelector('.mdet.open [data-mdet]'); if(md && now%5000<1000) md.innerHTML=liveMoneyHTML(l);
+    // правило округления видно: «+50 $ через 25 мин» (остаток от 30 мин — уже целый час)
+    const nx=card.querySelector('[data-next]');
+    if(nx){ const nextAt=played<1800?1800:Math.floor((played-1800)/3600+1)*3600+1800, mins=Math.max(1,Math.ceil((nextAt-played)/60));
+      const add=calc(x.h+1,(l.worker_ids||[]).length,(l.customer_ids||[]).length,x.d,l.discount).total-x.c.total;
+      const t=l.paused_at?'':(x.h?'+'+m$(add)+' через '+mins+' мин':'час засчитается через '+mins+' мин');
+      if(nx.textContent!==t) nx.textContent=t; }
     const pz=card.querySelector('[data-pz]');
     const pauseText=l.paused_at?'Перерыв · '+clock(Math.max(0,now-Date.parse(l.paused_at))/1000):'';
     if(pz && pz.textContent!==pauseText) pz.textContent=pauseText;
@@ -754,7 +760,7 @@ function bindLiveCard(card){
     else { o.pause_sec=(Number(l.pause_sec)||0)+Math.max(0,(t-Date.parse(l.paused_at))/1000); o.paused_at=null;
       o.pause_log=log.map((p,i)=>i===log.length-1&&!p.e?Object.assign({},p,{e:at}):p); }
     putLive(o); paintPause(card,o);
-    const q=pauseQ[id]=(pauseQ[id]||Promise.resolve()).then(()=>sb.rpc('live_action',{p_id:id,p_action:act})).catch(e=>({error:e})).then(async r=>{
+    const q=pauseQ[id]=(pauseQ[id]||startP[id]||Promise.resolve()).then(()=>sb.rpc('live_action',{p_id:id,p_action:act})).catch(e=>({error:e})).then(async r=>{
       if(pauseQ[id]!==q) return;          // нажали ещё раз — решает последний ответ
       delete pauseQ[id];
       if(r.error||!(r.data&&r.data.id)){ try{ await loadAll(); }catch(_){ putLive(l); } renderNow(); if(r.error) fail(r.error); return; }
@@ -772,6 +778,7 @@ function bindLiveCard(card){
   if(fb) fb.onclick=async()=>{
     if(fb.disabled||!liveReady()) return;
     fb.disabled=true; haptic('double');
+    if(startP[id] && !await startP[id]){ fb.disabled=false; return; }
     // кольцо сразу сжимается и уходит вверх, пока сервер записывает конец
     const rb=card.querySelector('.ringbox'), an=rb&&!reduce()?rb.animate([{transform:'none',opacity:1},{transform:'translateY(-40px) scale(.4)',opacity:0}],{duration:380,easing:'cubic-bezier(.32,.72,0,1)',fill:'forwards'}):null;
     const t0=Date.now(); let r;
@@ -809,6 +816,7 @@ function undoLive(lid,snap,text){
     if(error) return fail(error,'Не вернулось'); putLive(data); renderNow(); }});
 }
 async function togglePerson(lid,k,pid,b){
+  if(startP[lid] && !await startP[lid]) return;
   const l=(S.live||[]).find(x=>x.id===lid); if(!l||!liveReady()) return;
   const on=k==='c'?seated(l,pid):working(l,pid), snap=liveSnap(l);
   if(k==='w' && on && (l.worker_ids||[]).filter(x=>working(l,x)).length<2 && !await ask('Убрать последнего оператора со смены?')) return;
@@ -934,7 +942,6 @@ function sparkle(x,y,n){
 // подсказки под суммой — сменяют друг друга
 function insights(){
   const out=[];
-  const last=S.shifts.find(s=>!s.pending); if(last) out.push('Последняя смена закончилась '+agoText(shiftEndMs(last)));
   const wk=weekStats(), prev=prevWeekSum();
   if(wk.n) out.push('За неделю '+m$(wk.sum)+(prev>0?' · '+(wk.sum>=prev?'+':'−')+Math.abs(Math.round((wk.sum-prev)/prev*100))+'% к прошлой':''));
   const from=today().slice(0,7)+'-01', mon=S.shifts.filter(s=>s.work_date>=from), cnt={};
@@ -1463,17 +1470,38 @@ function seatSheet(l){
   },sh,'в смену '+(l.worker_ids||[]).map(wName).join(', ')+' · с '+tHM(Date.parse(l.started_at)));
 }
 // сразу начать с теми же операторами — 5 секунд можно передумать без следа
+// Старт без ожидания: номер смены рождается на телефоне, карточка с таймером — сразу, сервер догоняет в фоне.
+// Не записалось — карточка убирается и сказано почему. Пауза, «Закончить» и люди ждут, пока запись дойдёт.
+const startP={};
+function beginShift(workers,custs){
+  const id=newId(), tmp={id:id,worker_ids:workers.slice(),customer_ids:(custs||[]).slice(),started_at:new Date(nowMs()).toISOString(),paused_at:null,finished_at:null,pause_sec:0,pause_log:[],discount:0};
+  putLive(tmp); afterStart(tmp);
+  const p=startP[id]=(async()=>{
+    try{ const r=await sb.from('live_shifts').insert({id:id,worker_ids:workers}).select().single(); if(r.error) throw r.error;
+      putLive(Object.assign({},r.data,custs&&custs.length&&!(r.data.customer_ids||[]).length?{customer_ids:custs.slice()}:{})); }
+    catch(e){ S.live=(S.live||[]).filter(x=>x.id!==id); delete startP[id]; renderNow(); renderAll(); fail(e,'Смена не началась'); return null; }
+    let miss=0, last=null;
+    for(const cid of custs||[]){ try{ const r=await sb.rpc('live_player',{p_id:id,p_customer:cid,p_action:'sit'}); if(r.data&&r.data.id) last=r.data; else miss++; }catch(e){ miss++; } }
+    if(last) putLive(last); else if(custs&&custs.length){ const l=(S.live||[]).find(x=>x.id===id); if(l) putLive(Object.assign({},l,{customer_ids:[]})); }
+    delete startP[id]; renderNow(); tellNative(true);
+    if(miss) toast('Смена идёт, но '+(miss>1?'кастомеры не сели':'кастомер не сел')+' — посади через «+»',true);
+    return id;
+  })();
+  return {id:id,done:p};
+}
 async function quickStart(){
   if(locked) return toast(ROMSG);
   const crew=lastCrew(); if(!crew.length) return plusSheet();
   if(!liveReady()) return;
-  const {data,error}=await sb.from('live_shifts').insert({worker_ids:crew}).select().single();
-  if(error) return fail(error,'Смена не началась');
-  putLive(data); afterStart(data);
-  offerUndo('Смена началась · '+crew.map(wName).join(', '),{
-    onUndo:async()=>{ hiddenIds.add(data.id); S.live=S.live.filter(z=>z.id!==data.id); renderNow();
+  const {id:sid,done}=beginShift(crew,[]); const data={id:sid};
+  // не записалась — «Отменить» больше не нужно
+  done.then(ok=>{ if(!ok && undoCur===uo){ undoCur=null; clearTimeout(undoT); $('#undo').classList.remove('on'); syncSheets(); } });
+  const uo={
+    onUndo:async()=>{ const was=(S.live||[]).find(z=>z.id===data.id); hiddenIds.add(data.id); S.live=S.live.filter(z=>z.id!==data.id); renderNow();
+      if(!await done){ hiddenIds.delete(data.id); return; }
       const {error}=await sb.from('live_shifts').delete().eq('id',data.id); hiddenIds.delete(data.id);
-      if(error){ putLive(data); renderNow(); return fail(error,'Не отменилась'); } toast('Смена отменена'); } });
+      if(error){ if(was) putLive(was); renderNow(); return fail(error,'Не отменилась'); } toast('Смена отменена'); } };
+  offerUndo('Смена началась · '+crew.map(wName).join(', '),uo);
 }
 function afterStart(data){
   haptic('ok'); goTab('now'); liveIdx=liveRows().findIndex(x=>x.id===data.id); renderNow(); renderAll();
@@ -1526,7 +1554,7 @@ function plusSheet(mode0){
       (past?'<span class="cap">Когда</span><div class="timepair three"><button data-day><span>День</span><b>'+(day===today()?'сегодня':dayText(day))+'</b></button>'+
           '<button data-t="s"><span>Начало</span><b class="num">'+(ts!=null?tHM(ts):'—')+'</b></button><button data-t="e"><span>Конец</span><b class="num">'+(te!=null?tHM(te)+(khParts(te).d!==day?' <em>+1</em>':''):'—')+'</b></button></div>'+
           '<button class="btn" data-next style="margin-top:18px">Дальше к итогу'+IC.chevR+'</button>'
-        :'<button class="btn" data-start style="margin-top:22px"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>Начать <span class="num" data-now></span></button>');
+        :'<button class="btn" data-start style="margin-top:22px"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>Начать сейчас</button><div class="startat">начало в <span class="num" data-now></span></div>');
     b.querySelectorAll('[data-mode]').forEach(x=>x.onclick=()=>{ if(mode===x.dataset.mode) return; mode=x.dataset.mode; haptic('pick'); if(mode==='past') sh.set('full'); sh.top().render(); });
     const fb=b.querySelector('[data-fin]'); if(fb) fb.onclick=()=>{ sh.close(true); finishSheet(draftFromLive(fin)); };
     const tog=(arr,id)=>arr.includes(id)?arr.filter(x=>x!==id):arr.concat(id);
@@ -1539,16 +1567,8 @@ function plusSheet(mode0){
       st.onclick=async function(){
         if(!liveReady()) return;
         if(runningLive().length && !await ask('Уже идёт смена. Начать ещё одну параллельно?')) return;
-        const btn=this; btn.disabled=true; btn.classList.add('busy');
-        // упал запрос (нет сети, сервер не ответил) — кнопка снова живая и сказано, что не вышло; иначе она навсегда серая
-        let data;
-        try{ const r=await sb.from('live_shifts').insert({worker_ids:selW}).select().single(); if(r.error) throw r.error; data=r.data; }
-        catch(e){ btn.disabled=false; btn.classList.remove('busy'); return fail(e,'Смена не началась'); }
-        putLive(data);
-        let miss=0;
-        for(const cid of selC){ try{ const r=await sb.rpc('live_player',{p_id:data.id,p_customer:cid,p_action:'sit'}); if(r.data&&r.data.id) putLive(r.data); else miss++; }catch(e){ miss++; } }
-        sh.close(true); afterStart(data);
-        if(miss) toast('Смена идёт, но '+(miss>1?'кастомеры не сели':'кастомер не сел')+' — посади через «+»',true);
+        // сразу закрываем и показываем идущую смену; не запишется — карточка уйдёт и будет сказано, что не вышло
+        this.disabled=true; sh.close(true); beginShift(selW,selC);
       };
       return;
     }
