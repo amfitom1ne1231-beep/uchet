@@ -2,6 +2,32 @@
 'use strict';
 /* ======================= МЕЛОЧИ ======================= */
 const $=s=>document.querySelector(s);
+/* единый набор тонких иконок (одна толщина линии, как SF Symbols) — вместо символов ✎ ⧉ ✕ ↺ ▶ › */
+const icon=(d,o)=>{ o=o||{}; const z=o.s||18; return '<svg class="ic" width="'+z+'" height="'+z+'" viewBox="0 0 24 24" fill="'+(o.fill?'currentColor':'none')+'" stroke="'+(o.fill?'none':'currentColor')+'" stroke-width="'+(o.w||1.9)+'" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>'; };
+// подсказка показывается один раз — потом жест уже знаком, и заголовки не учат
+function onceHint(k,text){ const key='hint.'+k; if(safeStorage.getItem(key)) return ''; safeStorage.setItem(key,'1'); return '<div class="note">'+esc(text)+'</div>'; }
+const IC={
+  x:icon('<path d="M18 6 6 18M6 6l12 12"/>',{s:15,w:2.2}),
+  xs:icon('<path d="M18 6 6 18M6 6l12 12"/>',{s:14,w:2.2}),
+  chevR:icon('<path d="m9 6 6 6-6 6"/>',{s:15,w:2.2}),
+  chevL:icon('<path d="m15 6-6 6 6 6"/>',{s:18,w:2.2}),
+  chevD:icon('<path d="m6 9 6 6 6-6"/>',{s:16,w:2.2}),
+  chevU:icon('<path d="m6 15 6-6 6 6"/>',{s:16,w:2.2}),
+  pencil:icon('<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/><path d="M14.5 5.5l3 3"/>',{s:16}),
+  note:icon('<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>',{s:12,w:2.1}),
+  copy:icon('<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',{s:16}),
+  trash:icon('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',{s:16}),
+  plus:icon('<path d="M12 5v14M5 12h14"/>',{s:16,w:2.1}),
+  plusL:icon('<path d="M12 5v14M5 12h14"/>',{s:22,w:1.6}),
+  play:icon('<path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.5-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5Z"/>',{s:20,fill:1}),
+  back:icon('<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/>',{s:21}),
+  dollar:icon('<path d="M12 3v18M16.5 7H10a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6H7"/>',{s:16,w:2.1}),
+  out:icon('<path d="M7 17 17 7M8 7h9v9"/>',{s:14,w:2.1}),
+  in:icon('<path d="M17 7 7 17M16 17H7V8"/>',{s:14,w:2.1}),
+  stop:icon('<rect x="6" y="6" width="12" height="12" rx="2.5"/>',{s:16,fill:1}),
+  del:icon('<path d="M20 5H9l-6 7 6 7h11a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1Z"/><path d="m16 9-5 6M11 9l5 6"/>',{s:24,w:1.6}),
+  userPlus:icon('<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6"/>',{s:22}),
+};
 const reduce=()=>window.matchMedia('(prefers-reduced-motion:reduce)').matches;
 const r2=v=>Math.round(v*100)/100;
 // деньги крупно: тонкие цифры, копейки мельче и выше, без «,00»
@@ -112,7 +138,7 @@ function attentionItems(){
 }
 function attentionHTML(){
   const it=attentionItems(); if(!it.length) return '';
-  return '<div class="attn">'+it.map((x,i)=>'<button class="arow sheen tone-debt" data-attn="'+i+'" style="'+sheenDelay()+'"><span class="adot"></span><div class="mid"><div class="nm">'+esc(x.t)+'</div><div class="sm">'+esc(x.s)+'</div></div><span class="chev">›</span></button>').join('')+'</div>';
+  return '<div class="attn">'+it.map((x,i)=>'<button class="arow sheen tone-debt" data-attn="'+i+'" style="'+sheenDelay()+'"><span class="adot"></span><div class="mid"><div class="nm">'+esc(x.t)+'</div><div class="sm">'+esc(x.s)+'</div></div><span class="chev" aria-hidden="true">'+IC.chevR+'</span></button>').join('')+'</div>';
 }
 function bindAttention(sc){
   const it=attentionItems();
@@ -236,7 +262,12 @@ function openSheet(o){
   // карточка вырастает в панель и при закрытии сжимается обратно в неё
   const card=o.from&&!reduce()?o.from:null, r0=card?card.getBoundingClientRect():null;
   const clipOf=()=>{ const R=el.getBoundingClientRect(); return 'inset('+Math.max(0,r0.top-R.top)+'px '+Math.max(0,R.right-r0.right)+'px '+Math.max(0,R.bottom-r0.bottom)+'px '+Math.max(0,r0.left-R.left)+'px round 22px)'; };
-  const posOf=d=> d==='half' ? H()*0.42 : 0;
+  // «half» — по содержимому: панель ровно такой высоты, сколько в ней есть (не ниже 40% экрана); длинное — на весь экран
+  const fitPos=()=>{ const lv=sh.levels[0]; if(!lv) return H()*0.42;
+    const L=lv.el, lh=L.querySelector('.lh'), need=22+lh.offsetHeight+6+lv.body.offsetHeight+(parseFloat(getComputedStyle(L).paddingBottom)||30);
+    return Math.min(H()*0.6,Math.max(0,H()-need)); };
+  const posOf=d=> d==='half' ? fitPos() : 0;
+  sh.posOf=posOf;
   sh.set=function(d){ sh.detent=d; el.style.transform='translateY('+posOf(d)+'px)'; };
   sh.close=function(force){
     if(sh.closed) return;
@@ -265,11 +296,11 @@ function openSheet(o){
   sh.push=function(lv){
     const L=document.createElement('div'); L.className='level';
     const first=!sh.levels.length;
-    L.innerHTML='<div class="lh">'+(first?'':'<button class="back">‹ Назад</button>')+'<h2></h2>'+(first?'<button class="x" aria-label="Закрыть">✕</button>':'')+'</div><div class="lc"></div>';
+    L.innerHTML='<div class="lh">'+(first?'':'<button class="back">'+IC.chevL+'Назад</button>')+'<h2></h2>'+(first?'<button class="x" aria-label="Закрыть">'+IC.x+'</button>':'')+'</div><div class="lc"></div>';
     L.querySelector('h2').textContent=lv.title||'';
     el.querySelector('.levels').appendChild(L);
     const prev=sh.levels[sh.levels.length-1];
-    const lvl={el:L, body:L.querySelector('.lc'), spec:lv, render:()=>{ lv.render(lvl.body,lvl,sh); }};
+    const lvl={el:L, body:L.querySelector('.lc'), spec:lv, render:()=>{ lv.render(lvl.body,lvl,sh); if(sh.levels.length===1&&sh.detent==='half'&&!el.classList.contains('drag')&&!el.classList.contains('morph')&&sh.shown) sh.set('half'); }};
     sh.levels.push(lvl);
     lvl.setTitle=t=>L.querySelector('h2').textContent=t;
     if(!first && sh.detent==='half') sh.set('full');
@@ -291,13 +322,17 @@ function openSheet(o){
   sh.top=()=>sh.levels[sh.levels.length-1];
   sheets.push(sh); syncSheets();
   if(card){
-    el.classList.add('morph'); el.style.transform='translateY(0px)';
-    const from=clipOf(); card.style.visibility='hidden';
-    el.animate([{clipPath:from},{clipPath:'inset(0px 0px 0px 0px round 22px)'}],{duration:480,easing:'cubic-bezier(.32,.72,0,1)'}).onfinish=()=>el.classList.remove('morph');
-    el.querySelector('.levels').animate([{opacity:0,transform:'translateY('+Math.round(r0.top-el.getBoundingClientRect().top)*0.25+'px)'},{opacity:0,offset:.25},{opacity:1,transform:'none'}],{duration:480,easing:'cubic-bezier(.32,.72,0,1)'});
+    // ждём, пока вызвавший положит содержимое: высота «по содержимому» известна только после этого
+    el.classList.add('morph'); el.style.visibility='hidden'; card.style.visibility='hidden';
+    requestAnimationFrame(()=>{
+      el.style.transform='translateY('+posOf(sh.detent)+'px)'; el.style.visibility='';
+      const from=clipOf();
+      el.animate([{clipPath:from},{clipPath:'inset(0px 0px 0px 0px round 22px)'}],{duration:480,easing:'cubic-bezier(.32,.72,0,1)'}).onfinish=()=>{ el.classList.remove('morph'); sh.shown=true; };
+      el.querySelector('.levels').animate([{opacity:0,transform:'translateY('+Math.round(r0.top-el.getBoundingClientRect().top)*0.25+'px)'},{opacity:0,offset:.25},{opacity:1,transform:'none'}],{duration:480,easing:'cubic-bezier(.32,.72,0,1)'});
+    });
   } else {
     el.style.transform='translateY(100%)';
-    requestAnimationFrame(()=>requestAnimationFrame(()=>sh.set(sh.detent)));
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{ sh.set(sh.detent); sh.shown=true; }));
   }
   sheetDrag(sh);
   haptic('tap');
@@ -325,9 +360,11 @@ function sheetDrag(sh){
     el.classList.remove('drag');
     const H=el.getBoundingClientRect().height, m=/translateY\(([-\d.]+)px\)/.exec(el.style.transform), p=m?Number(m[1]):0;
     y0=null;
-    if(vy>0.9 || p>H*0.62) return sh.close();
+    // пороги от того, где панель стоит «по содержимому»: короткую не закрыть случайным касанием
+    const rest=sh.posOf('half');
+    if(vy>0.9 || p>Math.max(H*0.62,rest+H*0.18)) return sh.close();
     if(vy<-0.6) return sh.set('full');
-    sh.set(p>H*0.21 ? 'half' : 'full');
+    sh.set(p>Math.min(H*0.21,rest/2) ? 'half' : 'full');
   };
   el.addEventListener('pointerup',end); el.addEventListener('pointercancel',end);
   // содержимое: тянем вниз от верха — панель едет
@@ -488,7 +525,7 @@ function pickAmount(sh,o){
     let s=o.value>0?String(r2(o.value)).replace('.',','):'';
     b.innerHTML=(o.lead?'<div class="lead">'+o.lead+'</div>':'')+'<div class="amtbig" data-v></div>'+
       '<div class="quick">'+(o.quick||[]).map(q=>'<button data-q="'+q.v+'">'+esc(q.l)+'</button>').join('')+'</div>'+
-      '<div class="keypad">'+['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k=>'<button data-k="'+k+'">'+k+'</button>').join('')+'</div>'+
+      '<div class="keypad">'+['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k=>'<button data-k="'+k+'"'+(k==='⌫'?' aria-label="Стереть">'+IC.del:'>'+k)+'</button>').join('')+'</div>'+
       '<button class="btn" data-ok style="margin-top:14px">Готово</button>';
     const show=()=>{ const v=parseAmt(s); b.querySelector('[data-v]').innerHTML=moneyHTML(v); b.querySelector('[data-ok]').disabled=!(v>0||o.allowZero); };
     show();
@@ -638,7 +675,7 @@ function liveCardHTML(l){
     return '<div class="card lcard fin sheen tone-debt" data-live="'+l.id+'">'+
       '<div class="hero" style="text-align:center;padding:18px 0 8px"><div class="v">'+moneyHTML(x.c.total)+'</div>'+
       '<div class="s">'+x.h+' '+hourWord(x.h)+' · '+tHM(x.s)+'–'+tHM(x.e)+' · '+esc((l.worker_ids||[]).map(wName).join(', '))+'</div></div>'+
-      '<button class="moneyline" data-attendance style="width:100%"><span>Время по людям</span><span class="chev" aria-hidden="true">›</span></button>'+
+      '<button class="moneyline" data-attendance style="width:100%"><span>Время по людям</span><span class="chev" aria-hidden="true">'+IC.chevR+'</span></button>'+
       (locked?'':'<button class="btn" data-open-fin style="margin-top:12px">Открыть итог</button>')+'</div>';
   }
   const ring='<svg viewBox="0 0 260 260" aria-hidden="true"><circle class="tr" cx="130" cy="130" r="120" fill="none" stroke-width="5"/>'+
@@ -650,15 +687,15 @@ function liveCardHTML(l){
       '<div class="k">к оплате <b data-due></b></div><div class="pz num" data-pz></div></div></div>'+
     (locked?'':'<button class="pausebtn" data-pause>'+pauseBtnHTML(paused)+'</button>')+
     '<span class="cap">Кастомеры</span><div class="people">'+cs.map(id=>personHTML(l,id,'c')).join('')+
-      (locked?'':'<button class="pp add" data-add="c"><div class="av">+</div><div class="tm"></div></button>')+'</div>'+
+      (locked?'':'<button class="pp add" data-add="c" aria-label="Посадить кастомера"><div class="av">'+IC.plusL+'</div><div class="tm"></div></button>')+'</div>'+
     '<span class="cap">Операторы</span><div class="people">'+ws.map(id=>{ const lg=wLogOf(l), me=lg.filter(x=>x.id===id&&x.e).pop();
       const by=me&&lg.find(x=>x.id!==id&&Math.abs(Date.parse(x.s)-Date.parse(me.e))<5*60e3);
       return personHTML(l,id,'w')+(by&&!working(l,id)?'<span class="swap" title="сменил">→</span>':''); }).join('')+
-      (locked?'':'<button class="pp add" data-add="w"><div class="av">+</div><div class="tm"></div></button>')+'</div>'+
-    '<button class="moneyline" data-attendance style="width:100%"><span>Время по людям</span><span class="chev" aria-hidden="true">›</span></button>'+
-    '<button class="moneyline" data-money aria-expanded="false" style="width:100%"><span>Разбивка оплаты</span><span class="chev" aria-hidden="true">⌄</span></button>'+
+      (locked?'':'<button class="pp add" data-add="w" aria-label="Добавить оператора"><div class="av">'+IC.plusL+'</div><div class="tm"></div></button>')+'</div>'+
+    '<button class="moneyline" data-attendance style="width:100%"><span>Время по людям</span><span class="chev" aria-hidden="true">'+IC.chevR+'</span></button>'+
+    '<button class="moneyline" data-money aria-expanded="false" style="width:100%"><span>Разбивка оплаты</span><span class="chev" aria-hidden="true">'+IC.chevD+'</span></button>'+
     '<div class="mdet"><div data-mdet></div></div>'+
-    (locked?'':sliderHTML('закончить смену','data-finish'))+
+    (locked?'':'<button class="btn sec finbtn" data-finish>'+IC.stop+'Закончить смену</button>')+
   '</div>';
 }
 function liveMoneyHTML(l){
@@ -735,17 +772,27 @@ function bindLiveCard(card){
   if(ml) ml.onclick=()=>{ haptic('tap'); const det=ml.nextElementSibling, open=!det.classList.contains('open');
     if(open) det.querySelector('[data-mdet]').innerHTML=liveMoneyHTML(L());
     det.classList.toggle('open',open); ml.classList.toggle('open',open); ml.setAttribute('aria-expanded',String(open)); };
-  const sl=card.querySelector('[data-finish]');
-  if(sl) bindSlider(sl,async()=>{
-    if(!liveReady()) return;
-    const {data,error}=await sb.rpc('live_action',{p_id:id,p_action:'finish'});
-    if(error) return fail(error);
-    if(data&&data.id) putLive(data); else await loadAll();
+  // «Закончить смену»: одно нажатие, без ползунка; 5 с висит «Отменить» — смена продолжается, как будто не заканчивали
+  const fb=card.querySelector('[data-finish]');
+  if(fb) fb.onclick=async()=>{
+    if(fb.disabled||!liveReady()) return;
+    fb.disabled=true; haptic('double');
+    // кольцо сразу сжимается и уходит вверх, пока сервер записывает конец
+    const rb=card.querySelector('.ringbox'), an=rb&&!reduce()?rb.animate([{transform:'none',opacity:1},{transform:'translateY(-40px) scale(.4)',opacity:0}],{duration:380,easing:'cubic-bezier(.32,.72,0,1)',fill:'forwards'}):null;
+    const t0=Date.now(); let r;
+    try{ r=await sb.rpc('live_action',{p_id:id,p_action:'finish'}); }catch(e){ r={error:e}; }
+    if(r.error){ if(an) an.cancel(); fb.disabled=false; return fail(r.error,'Смена не закончилась'); }
+    if(r.data&&r.data.id) putLive(r.data); else await loadAll();
     const l=L(); if(!l) return renderNow();
-    // кольцо сжимается и уходит вверх — выезжает итог
-    const rb=card.querySelector('.ringbox'); if(rb&&!reduce()) rb.animate([{transform:'none',opacity:1},{transform:'translateY(-40px) scale(.4)',opacity:0}],{duration:380,easing:'cubic-bezier(.32,.72,0,1)',fill:'forwards'});
-    setTimeout(()=>{ renderNow(); finishSheet(draftFromLive(l)); },reduce()?0:260);
-  });
+    setTimeout(()=>{
+      renderNow(); const fs=finishSheet(draftFromLive(l));
+      offerUndo('Смена закончена',{onUndo:async()=>{
+        fs.close(true);
+        let u; try{ u=await sb.rpc('live_action',{p_id:id,p_action:'unfinish'}); }catch(e){ u={error:e}; }
+        if(u.error) return fail(u.error,'Не получилось вернуть смену');
+        if(u.data&&u.data.id) putLive(u.data); haptic('ok'); renderNow(); }});
+    },reduce()?0:Math.max(0,260-(Date.now()-t0)));
+  };
   card.querySelectorAll('[data-p]').forEach(function(b){
     const [k,pid]=b.dataset.p.split('|');
     if(locked) return;
@@ -1094,7 +1141,7 @@ function moneyRowHTML(e){
     return '<button class="mrow sheen" data-pay="'+p.id+'" style="'+sheenDelay()+'">'+avHTML(cName(p.customer_id),'s')+'<div class="mid"><div class="nm">'+esc(cName(p.customer_id))+' заплатил'+(tag?' <span class="tagp">'+tag+'</span>':'')+(p.dest?' <span class="tagp">'+destName(p.dest)+'</span>':'')+(payHasAdv(p)?' <span class="tagp">аванс</span>':'')+'</div>'+
       '<div class="sm">'+(sh.length||payHasAdv(p)?payAbout(p,sh):'')+' · '+tHM(Date.parse(p.created_at))+(p.adjusted>0.004?' · поправка −'+m$(p.adjusted):'')+'</div></div><b class="plus">+'+m$(p.amount)+'</b></button>'; }
   const o=e.o, t=o.kind==='payout'?'Выплата · '+wName(o.worker_id):o.kind==='expense'?'Выдача кассы':o.kind==='income'?'Оплата от кастомеров (старая запись)':'Долг до начала учёта';
-  return '<button class="mrow" data-op="'+o.id+'"><div class="av s">'+(o.kind==='payout'||o.kind==='expense'?'↗':'↙')+'</div><div class="mid"><div class="nm">'+esc(t)+'</div><div class="sm">'+(o.note?esc(o.note):'вручную')+'</div></div>'+
+  return '<button class="mrow" data-op="'+o.id+'"><div class="av s">'+(o.kind==='payout'||o.kind==='expense'?IC.out:IC.in)+'</div><div class="mid"><div class="nm">'+esc(t)+'</div><div class="sm">'+(o.note?esc(o.note):'вручную')+'</div></div>'+
     '<b>'+(o.kind==='payout'||o.kind==='expense'?'−':'')+m$(o.amount)+'</b></button>';
 }
 // прокрутить историю к дню: под прилипшими разделами и заголовком недели
@@ -1171,9 +1218,9 @@ function renderHist(){
     longPress(face,()=>{
       const acts=[]; const x=s(); if(!x) return;
       if(!locked && shiftStatus(x)==='debt') acts.push({label:'Рассчитать',icon:'$',fn:()=>settleShiftSheet(sid)});
-      if(!locked && !x.pending) acts.push({label:'Изменить',icon:'✎',fn:()=>editShift(sid)});
-      acts.push({label:'Скопировать текст',icon:'⧉',fn:()=>copyShift(x)});
-      if(!locked) acts.push({label:'Удалить',icon:'✕',danger:true,fn:()=>deleteShift(sid)});
+      if(!locked && !x.pending) acts.push({label:'Изменить',icon:IC.pencil,fn:()=>editShift(sid)});
+      acts.push({label:'Скопировать текст',icon:IC.copy,fn:()=>copyShift(x)});
+      if(!locked) acts.push({label:'Удалить',icon:IC.trash,danger:true,fn:()=>deleteShift(sid)});
       contextMenu(face,acts);
     });
   });
@@ -1190,7 +1237,7 @@ function periodPicker(){
     const pm=new Date(Date.UTC(Number(today().slice(0,4)),Number(today().slice(5,7))-2,1)).toISOString().slice(0,10), pme=new Date(Date.parse(today().slice(0,7)+'-01T00:00Z')-864e5).toISOString().slice(0,10);
     bd.innerHTML='<div class="qpills" style="margin-top:0"><button class="pill" data-q="'+lw+'|'+lwe+'">Прошлая неделя</button><button class="pill" data-q="'+pm+'|'+pme+'">Прошлый месяц</button></div>'+
       '<div class="lead" style="margin-top:12px">'+(a?(b?'С '+dayText(a)+' по '+dayText(b):'Теперь выбери день конца'):'Выбери день начала')+'</div>'+
-      '<div class="calhead"><button data-m="-1">‹</button><b>'+MONFULL[p[1]-1]+' '+p[0]+'</b><button data-m="1"'+(ym>=today().slice(0,7)?' disabled':'')+'>›</button></div>'+
+      '<div class="calhead"><button data-m="-1" aria-label="Назад">'+IC.chevL+'</button><b>'+MONFULL[p[1]-1]+' '+p[0]+'</b><button data-m="1"'+(ym>=today().slice(0,7)?' disabled':'')+' aria-label="Вперёд">'+IC.chevR+'</button></div>'+
       '<div class="cal">'+['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(x=>'<span class="wd">'+x+'</span>').join('')+'<span></span>'.repeat(lead)+
       Array.from({length:days},(_,i)=>{ const ds=ym+'-'+z2(i+1), inr=a&&b&&ds>=a&&ds<=b, edge=ds===a||ds===b;
         return '<button class="cd'+(inr?' rng':'')+(edge?' edge':'')+(ds===today()?' td':'')+'" data-day="'+ds+'"'+(ds>today()?' disabled':'')+'>'+(i+1)+'</button>'; }).join('')+'</div>'+
@@ -1259,7 +1306,7 @@ function peopleHTML(R){
       '<div class="pdet'+(pplOpen===x.id?' open':'')+'"><div>'+
         (debt?x.items.map(it=>'<button class="kv" data-sh="'+it.s.id+'" style="width:100%"><span>'+dayLabel(it.s.work_date)+' · смена '+m$(it.s.total)+'</span><b>'+m$(it.due)+'</b></button>'+noteLine(it.s)).join(''):'')+
         '<div style="display:flex;gap:8px;margin-top:8px">'+(debt&&!locked?'<button class="btn" data-settle style="height:44px;flex:1">Оплата</button>':!locked?'<button class="btn sec" data-settle style="height:44px;flex:1;margin-top:0">Оплата</button>':custPays(x.id).length?'<button class="btn sec" data-settle style="height:44px;flex:1;margin-top:0">Оплаты</button>':'')+
-        '<button class="btn sec" data-prof2 style="height:44px;flex:1;margin-top:0">Профиль ›</button></div></div></div>'+
+        '<button class="btn sec" data-prof2 style="height:44px;flex:1;margin-top:0">Профиль'+IC.chevR+'</button></div></div></div>'+
       '</div></div>';
   }).join('');
 }
@@ -1377,8 +1424,8 @@ function afterStart(data){
 // веер над «+»: держишь — всплывают три кружка, отпускаешь палец на нужном
 function fanItems(){
   const live=!!curLive();
-  return [live?{k:'more',ic:'✚',t:'Ещё смена',fn:()=>plusSheet()}:{k:'quick',ic:'▶',t:'Как в прошлый раз',fn:quickStart},
-    {k:'past',ic:'↺',t:'Прошедшая',fn:()=>plusSheet('past')},
+  return [live?{k:'more',ic:IC.plusL,t:'Ещё смена',fn:()=>plusSheet()}:{k:'quick',ic:IC.play,t:'Как в прошлый раз',fn:quickStart},
+    {k:'past',ic:IC.back,t:'Прошедшая',fn:()=>plusSheet('past')},
     {k:'settle',ic:'$',t:'Рассчитать',fn:()=>{ if(!debts().length) return toast('Долгов нет — все рассчитаны'); debtsSheet(); }}];
 }
 (function(){
@@ -1412,13 +1459,13 @@ function plusSheet(mode0){
   sh.push({title:'Новая смена', render(b){
     const past=mode==='past';
     b.innerHTML='<div class="segmini seg2" style="margin:2px 0 4px"><button data-mode="now" aria-pressed="'+!past+'">Сейчас</button><button data-mode="past" aria-pressed="'+past+'">Прошедшая</button></div>'+
-      (past&&fin?'<button class="arow sheen tone-debt" data-fin style="margin-top:10px"><span class="adot"></span><div class="mid"><div class="nm">Смена '+tHM(Date.parse(fin.started_at))+'–'+tHM(Date.parse(fin.finished_at))+' ждёт сохранения</div><div class="sm">открыть её итог</div></div><span class="chev">›</span></button>':'')+
+      (past&&fin?'<button class="arow sheen tone-debt" data-fin style="margin-top:10px"><span class="adot"></span><div class="mid"><div class="nm">Смена '+tHM(Date.parse(fin.started_at))+'–'+tHM(Date.parse(fin.finished_at))+' ждёт сохранения</div><div class="sm">открыть её итог</div></div><span class="chev" aria-hidden="true">'+IC.chevR+'</span></button>':'')+
       '<span class="cap" style="margin-top:14px">Операторы</span><div class="people" data-kw>'+chipsPeople('w',selW)+'</div>'+
-      '<span class="cap">Кастомеры'+(past?'':' — можно добавить по ходу')+'</span><div class="people" data-kc>'+chipsPeople('c',selC,14)+
-        '<button class="pp add" data-more><div class="av">+</div><div class="tm">ещё</div></button></div>'+
+      '<span class="cap">Кастомеры</span><div class="people" data-kc>'+chipsPeople('c',selC,14)+
+        '<button class="pp add" data-more><div class="av">'+IC.plusL+'</div><div class="tm">ещё</div></button></div>'+
       (past?'<span class="cap">Когда</span><div class="timepair three"><button data-day><span>День</span><b>'+(day===today()?'сегодня':dayText(day))+'</b></button>'+
           '<button data-t="s"><span>Начало</span><b class="num">'+(ts!=null?tHM(ts):'—')+'</b></button><button data-t="e"><span>Конец</span><b class="num">'+(te!=null?tHM(te)+(khParts(te).d!==day?' <em>+1</em>':''):'—')+'</b></button></div>'+
-          '<button class="btn" data-next style="margin-top:18px">Дальше к итогу ›</button>'
+          '<button class="btn" data-next style="margin-top:18px">Дальше к итогу'+IC.chevR+'</button>'
         :'<button class="btn" data-start style="margin-top:22px"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>Начать <span class="num" data-now></span></button>');
     b.querySelectorAll('[data-mode]').forEach(x=>x.onclick=()=>{ if(mode===x.dataset.mode) return; mode=x.dataset.mode; haptic('pick'); if(mode==='past') sh.set('full'); sh.top().render(); });
     const fb=b.querySelector('[data-fin]'); if(fb) fb.onclick=()=>{ sh.close(true); finishSheet(draftFromLive(fin)); };
@@ -1468,7 +1515,7 @@ function pickDate(sh,o){
   let ym=(o.value||today()).slice(0,7);
   sh.push({title:o.title||'День', render(b){
     const p=ym.split('-').map(Number), first=new Date(Date.UTC(p[0],p[1]-1,1)), days=new Date(Date.UTC(p[0],p[1],0)).getUTCDate(), lead=(first.getUTCDay()+6)%7;
-    b.innerHTML='<div class="calhead" style="margin-top:4px"><button data-m="-1">‹</button><b>'+MONFULL[p[1]-1]+' '+p[0]+'</b><button data-m="1"'+(ym>=today().slice(0,7)?' disabled':'')+'>›</button></div>'+
+    b.innerHTML='<div class="calhead" style="margin-top:4px"><button data-m="-1" aria-label="Назад">'+IC.chevL+'</button><b>'+MONFULL[p[1]-1]+' '+p[0]+'</b><button data-m="1"'+(ym>=today().slice(0,7)?' disabled':'')+' aria-label="Вперёд">'+IC.chevR+'</button></div>'+
       '<div class="cal">'+['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(x=>'<span class="wd">'+x+'</span>').join('')+'<span></span>'.repeat(lead)+
       Array.from({length:days},(_,i)=>{ const ds=ym+'-'+z2(i+1);
         return '<button class="cd'+(ds===o.value?' edge':'')+(ds===today()?' td':'')+'" data-day="'+ds+'"'+(ds>today()?' disabled':'')+'>'+(i+1)+'</button>'; }).join('')+'</div>';
@@ -1573,7 +1620,7 @@ function finishLevel(sh,d,title){
         '<button data-t="e"><span>Конец</span><b class="num">'+tHM(d.end)+'</b> <span style="display:inline">'+dayText(khParts(d.end).d)+'</span></button></div>'+
       '<div class="note" style="text-align:center">'+(x.orig?'суммы как записаны — поменяй время, людей или паузы, чтобы пересчитать':'отсижено '+clockHM(x.played)+' → к оплате '+x.h+' '+hourWord(x.h))+'</div>'+
       '<span class="cap">Паузы — не оплачиваются</span><div class="card" style="padding:4px 14px">'+
-        (d.pauses.length?d.pauses.map((p,i)=>'<div class="prow"><button class="w num" data-ps="'+i+'" style="text-align:left">'+tHM(p.s)+' – '+(p.e?tHM(p.e):'…')+'</button><span class="d">'+(p.e?pauseText(Math.round((p.e-p.s)/60000))||'<1 мин':'')+'</span><button class="del" data-pd="'+i+'">✕</button></div>').join(''):'<div class="prow"><span class="w t3">Пауз не было</span></div>')+
+        (d.pauses.length?d.pauses.map((p,i)=>'<div class="prow"><button class="w num" data-ps="'+i+'" style="text-align:left">'+tHM(p.s)+' – '+(p.e?tHM(p.e):'…')+'</button><span class="d">'+(p.e?pauseText(Math.round((p.e-p.s)/60000))||'<1 мин':'')+'</span><button class="del" data-pd="'+i+'" aria-label="Убрать паузу">'+IC.xs+'</button></div>').join(''):'<div class="prow"><span class="w t3">Пауз не было</span></div>')+
         '<div class="prow"><button class="w t2" data-padd style="text-align:left">+ Пауза</button></div></div>'+
       '<span class="cap">Кастомеры</span><div class="card" style="padding:2px 14px">'+
         (x.crows.length?x.crows.map(crow).join(''):'<div class="prow"><span class="w t3">Впиши, кто сидел — без этого не рассчитаться</span></div>')+
@@ -1675,7 +1722,7 @@ function spansLevel(sh,d,p,name,T){
     const list=p.spans&&p.spans.length?p.spans:[{s:d.start,e:d.end}];
     b.innerHTML='<div class="lead">Когда '+esc(name)+' был в смене. Паузы вычитаются сами.</div><div class="card" style="padding:4px 14px">'+
       list.map((z,i)=>'<div class="prow"><button class="w num" data-i="'+i+'" style="text-align:left">'+tHM(z.s)+' – '+tHM(z.e)+'</button><span class="d">'+dur(z.e-z.s)+'</span>'+
-        (list.length>1?'<button class="del" data-rm="'+i+'" aria-label="Убрать отрезок">✕</button>':'')+'</div>').join('')+
+        (list.length>1?'<button class="del" data-rm="'+i+'" aria-label="Убрать отрезок">'+IC.xs+'</button>':'')+'</div>').join('')+
       '<div class="prow"><button class="w t2" data-add style="text-align:left">+ Ещё отрезок</button></div></div>'+
       (p.spans?'<button class="btn sec" data-all style="margin-top:14px">Был всю смену</button>':'')+
       '<button class="btn" data-ok style="margin-top:10px">Готово</button>';
@@ -1780,10 +1827,10 @@ function bindOver(b,ov,again){
 const changeNote=(over,amt)=>'сдача '+m$(over)+' с '+m$(amt);
 function paysListHTML(cid,n){
   const ps=custPays(cid); if(!ps.length) return '';
-  return '<span class="cap">Уже платил'+(locked?'':' · нажми, чтобы исправить')+'</span><div class="card" style="padding:4px 14px">'+ps.slice(0,n).map(p=>{
+  return '<span class="cap">Уже платил</span><div class="card" style="padding:4px 14px">'+ps.slice(0,n).map(p=>{
       const d=khParts(Date.parse(p.created_at)), sh=(p.alloc||[]).map(a=>S.shifts.find(x=>x.id===a.shift_id)).filter(Boolean);
       return '<button class="kv pay" data-pay="'+p.id+'"><span>'+dayLabel(d.d)+', '+d.t+'<em>'+payAbout(p,sh)+'</em></span><b style="color:var(--ok)">+'+m$(p.amount)+'</b></button>'; }).join('')+'</div>'+
-    (ps.length>n?'<button class="btn ghost" data-allpays>Все оплаты · '+ps.length+' ›</button>':'');
+    (ps.length>n?'<button class="btn ghost" data-allpays>Все оплаты · '+ps.length+''+IC.chevR+'</button>':'');
 }
 function settleSheet(cid,dest0){
   let d=debts().find(x=>x.id===cid); const had=custPays(cid).length>0;
@@ -1814,7 +1861,7 @@ function settleSheet(cid,dest0){
           '<div class="note" style="text-align:center">из долга: операторам '+m$(dp.w)+' · кассе '+m$(dp.k)+(free?'':' · больше можно только «По долям»')+'</div>':'')+
         sliderHTML(ready?'протяни — получил '+m$(over>0.004&&!noDebt&&ov.mode==='chg'?T:amt):amt>0.004?'выбери: аванс или сдача':'впиши сумму','data-go'):''))+
       paysListHTML(cid,5)+
-      '<button class="btn ghost" data-prof style="margin-top:8px">Профиль ›</button>';
+      '<button class="btn ghost" data-prof style="margin-top:8px">Профиль'+IC.chevR+'</button>';
     const ab=b.querySelector('[data-amt]'); if(ab) ab.onclick=()=>pickAmount(sh,{title:'Сколько отдал',lead:noDebt?'Долга нет — сумма останется авансом и сама зачтётся в следующие смены.':dest==='workers'?'Операторам он должен '+m$(T)+'. Остальное останется долгом.':dest==='kassa'?'Кассе он должен '+m$(T)+'. Остальное останется долгом.':'Долг — '+m$(T)+'. Меньше — остальное останется долгом. Больше — спрошу, что с лишними: аванс или сдача.',
       value:amt,max:free?null:T,quick:quick.map((q,i)=>({l:qn[i],v:q})),onPick:v=>{ if(v>0) amt=v; }});
     const qk=b.querySelector('.quick'); if(qk) qk.onclick=e=>{ const q=e.target.closest('[data-q]'); if(!q) return; haptic('pick'); amt=free?Number(q.dataset.q):Math.min(T,Number(q.dataset.q)); sh.top().render(); };
@@ -1885,7 +1932,7 @@ function noteLevel(sh,sid){
     const rm=b.querySelector('[data-rm]'); if(rm) rm.onclick=()=>save('');
   }});
 }
-const noteLine=s=>s&&s.note?'<div class="snote">✎ '+esc(s.note)+'</div>':'';
+const noteLine=s=>s&&s.note?'<div class="snote">'+IC.note+' '+esc(s.note)+'</div>':'';
 // исправить сумму записанной оплаты: лишнее возвращается в долг, недостающее закрывает ещё долги. Сразу на экране, с «Отменить»
 async function changePayment(p,amt){
   const was=Number(p.amount), pid=p.id, cid=p.customer_id;
@@ -1940,7 +1987,7 @@ function settleOneInShift(s,l){
       overHTML(over,ov,{others:others})+
       '<div class="flowline">'+(cap>0.004?'→ '+splitText(sp):'<span style="color:var(--debt)">'+(dest==='workers'?'Операторам за эту смену он уже всё отдал':'Кассе за эту смену он уже всё отдал')+'</span>')+'</div>'+destSegHTML(dest)+
       sliderHTML(ready||!(amt>0.004)?'протяни — получил'+(over>0.004?' '+m$(ov.mode==='chg'?cap:amt):''):'выбери: аванс или сдача','data-go')+
-      '<button class="btn ghost" data-note style="margin-top:8px">'+((S.shifts.find(x=>x.id===s.id)||s).note?'✎ '+esc((S.shifts.find(x=>x.id===s.id)||s).note):'＋ Заметка к смене')+'</button>';
+      '<button class="btn ghost" data-note style="margin-top:8px">'+((S.shifts.find(x=>x.id===s.id)||s).note?IC.pencil+'<span class="bt">'+esc((S.shifts.find(x=>x.id===s.id)||s).note)+'</span>':IC.plus+'Заметка к смене')+'</button>';
     b.querySelector('[data-note]').onclick=()=>noteLevel(sh,s.id);
     bindDest(b,v=>{ dest=v; amt=0; sh.top().render(); });
     bindOver(b,ov,()=>sh.top().render());
@@ -2030,20 +2077,20 @@ function shiftSheet(sid,fromEl){
     const payHTML=pays.length?'<span class="cap">Кто когда платил</span><div class="card" style="padding:4px 14px">'+pays.map(p=>{ const part=(p.alloc||[]).filter(x=>x.shift_id===s.id).reduce((q,x)=>q+(Number(x.amount)||0),0), d=khParts(Date.parse(p.created_at));
         return '<button class="kv pay" data-pay="'+p.id+'">'+avHTML(cName(p.customer_id),'xs')+'<span>'+esc(cName(p.customer_id))+'<em>'+(p.note==='при сохранении смены'?'при смене':(d.d===s.work_date?'в тот же день':dayText(d.d)))+', '+d.t+(p.dest?' · '+destName(p.dest):'')+'</em></span><b style="color:var(--ok)">+'+m$(part)+'</b></button>'; }).join('')+'</div>':'';
     const acts=[];
-    if(st==='debt'&&!locked&&!s.pending) acts.push('<button data-settle class="pri"><i>$</i>Рассчитать</button>');
-    if(!locked&&!s.pending) acts.push('<button data-edit><i>✎</i>Изменить</button>');
-    acts.push('<button data-copy><i>⧉</i>Скопировать</button>');
-    if(!locked) acts.push('<button data-del class="dang"><i>✕</i>Удалить</button>');
+    if(st==='debt'&&!locked&&!s.pending) acts.push('<button data-settle class="pri"><i>'+IC.dollar+'</i>Рассчитать</button>');
+    if(!locked&&!s.pending) acts.push('<button data-edit><i>'+IC.pencil+'</i>Изменить</button>');
+    acts.push('<button data-copy><i>'+IC.copy+'</i>Скопировать</button>');
+    if(!locked) acts.push('<button data-del class="dang"><i>'+IC.trash+'</i>Удалить</button>');
     b.innerHTML='<div class="hero" style="text-align:center"><div class="v">'+moneyHTML(s.total)+'</div><div class="s"><span class="dot '+st+'"></span> '+
         (st==='ok'?'рассчитано':st==='debt'?(s.total-dsum>0.004&&ls.some(l=>l.paidAmt>0.004)?'выплачено '+m$(ls.reduce((a,l)=>a+Math.min(Number(l.paidAmt)||0,Number(l.amount)||0),0))+' · ':'')+'долг '+m$(dsum)+(ls.some(l=>l.paidAmt>0.004)&&ls.every(l=>linkParts(s,l).dueW<=0.004)?' · операторы получили своё':''):'без кастомеров')+' · '+s.hours+' '+hourWord(s.hours)+(s.discount?' · скидка '+m$(s.discount):'')+'</div></div>'+
       '<div class="acts">'+acts.join('')+'</div>'+
       (s.note?'<button class="card notec" data-note'+(locked||s.pending?' disabled':'')+'><span>Заметка'+(locked||s.pending?'':' · нажми, чтобы изменить')+'</span>'+esc(s.note)+'</button>'
-        :st==='debt'&&!locked&&!s.pending?'<button class="btn ghost" data-note style="margin-top:6px">＋ Заметка к долгу</button>':'')+
+        :st==='debt'&&!locked&&!s.pending?'<button class="btn ghost" data-note style="margin-top:6px">'+IC.plus+'Заметка к долгу</button>':'')+
       '<span class="cap">Куда ушли деньги</span>'+flow+payHTML+
-      (s.start_time?'<span class="cap">Лента · удержи для подробностей</span><div class="tl" data-hold-timeline role="button" tabindex="0" aria-label="Время по людям">'+timelineHTML({start:shiftStart(s),end:shiftEndMs(s),pauses:pauseSpans(s.pause_log).filter(p=>p.e),
+      (s.start_time?'<span class="cap">Лента</span><div class="tl" data-hold-timeline role="button" tabindex="0" aria-label="Время по людям">'+timelineHTML({start:shiftStart(s),end:shiftEndMs(s),pauses:pauseSpans(s.pause_log).filter(p=>p.e),
         rows:ls.map(l=>({name:cName(l.id),spans:pauseSpans(l.spans).filter(p=>p.e).length?pauseSpans(l.spans).filter(p=>p.e):[{s:shiftStart(s),e:shiftEndMs(s)}]}))
-          .concat((s.workerLinks&&s.workerLinks.length?s.workerLinks:s.workerIds.map(id=>({id:id,spans:[]}))).map(w=>({name:wName(w.id),w:1,spans:pauseSpans(w.spans).filter(p=>p.e).length?pauseSpans(w.spans).filter(p=>p.e):[{s:shiftStart(s),e:shiftEndMs(s)}]})))})+'</div>':'')+
-      (s.start_time?'':'<button class="moneyline" data-open-attendance style="width:100%"><span>Время по людям</span><span class="chev" aria-hidden="true">›</span></button>')+
+          .concat((s.workerLinks&&s.workerLinks.length?s.workerLinks:s.workerIds.map(id=>({id:id,spans:[]}))).map(w=>({name:wName(w.id),w:1,spans:pauseSpans(w.spans).filter(p=>p.e).length?pauseSpans(w.spans).filter(p=>p.e):[{s:shiftStart(s),e:shiftEndMs(s)}]})))})+'</div>'+onceHint('tl','Удержи палец на ленте — покажет, кто был в эту минуту'):'')+
+      (s.start_time?'':'<button class="moneyline" data-open-attendance style="width:100%"><span>Время по людям</span><span class="chev" aria-hidden="true">'+IC.chevR+'</span></button>')+
       '<span class="cap">Подробности</span><div class="card" style="padding:6px 14px">'+
         (s.pause_min?'<div class="kv"><span>Паузы</span><b>'+pauseText(s.pause_min)+'</b></div>'+(pauseSpans(s.pause_log).filter(p=>p.e).length?'<div class="note" style="margin:0 4px 6px">'+pauseSpans(s.pause_log).filter(p=>p.e).map(p=>tHM(p.s)+'–'+tHM(p.e)).join(', ')+'</div>':''):'')+
         (s.discount?'<div class="kv"><span>Скидка</span><b>'+m$(s.discount)+'</b></div>':'')+
@@ -2110,7 +2157,7 @@ function profileSheet(k,id){
     const p=ym.split('-').map(Number), first=new Date(Date.UTC(p[0],p[1]-1,1)), days=new Date(Date.UTC(p[0],p[1],0)).getUTCDate(), lead=(first.getUTCDay()+6)%7;
     const byDay={}; all.filter(x=>x.s.work_date.slice(0,7)===ym).forEach(x=>{ byDay[x.s.work_date]=(byDay[x.s.work_date]||0)+x.ms; });
     const mx=Math.max(1,...Object.values(byDay));
-    h+='<div class="calhead"><button data-m="-1">‹</button><b>'+MONFULL[p[1]-1]+(p[0]!==Number(today().slice(0,4))?' '+p[0]:'')+'</b><button data-m="1"'+(ym>=today().slice(0,7)?' disabled':'')+'>›</button></div>'+
+    h+='<div class="calhead"><button data-m="-1" aria-label="Назад">'+IC.chevL+'</button><b>'+MONFULL[p[1]-1]+(p[0]!==Number(today().slice(0,4))?' '+p[0]:'')+'</b><button data-m="1"'+(ym>=today().slice(0,7)?' disabled':'')+' aria-label="Вперёд">'+IC.chevR+'</button></div>'+
       '<div class="cal">'+['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(x=>'<span class="wd">'+x+'</span>').join('')+'<span></span>'.repeat(lead)+
       Array.from({length:days},(_,i)=>{ const ds=ym+'-'+z2(i+1), ms=byDay[ds]||0;
         return '<button class="cd'+(ms?' on':'')+(ds===today()?' td':'')+(pick===ds?' sel':'')+'" data-day="'+ds+'" style="--a:'+(ms?(.25+.75*ms/mx).toFixed(2):0)+'">'+(i+1)+(ms?'<em>'+Math.round(ms/36e5)+'ч</em>':'')+'</button>'; }).join('')+'</div>';
@@ -2122,7 +2169,7 @@ function profileSheet(k,id){
         '<div class="mid"><div class="nm num">'+x.spans.map(z=>tHM(z.s)+'–'+tHM(z.e)).join(', ')+'</div><div class="sm">'+dur(x.ms)+' ч'+(k==='c'&&x.s.custLinks.length>1?' · с '+esc(x.s.customerIds.filter(o=>o!==id).map(cName).slice(0,3).join(', ')):'')+'</div></div>'+
         '<div class="rt"><div class="sum">'+moneyHTML(x.amount)+'</div>'+(k==='c'?'<span class="st '+(x.due>0.004?'debt':'ok')+'">'+(x.due>0.004?'долг '+m$(x.due):'оплачено')+'</span>':'')+'</div></button>').join('')+'</div>'
         :'<div class="empty">'+(pick?'В этот день не было':'Пусто')+'</div>')+
-      '<button class="btn sec" data-hist style="margin-top:14px">Все записи в истории ›</button>';
+      '<button class="btn sec" data-hist style="margin-top:14px">Все записи в истории'+IC.chevR+'</button>';
     b.innerHTML=h;
     b.querySelectorAll('[data-per]').forEach(x=>x.onclick=()=>{ per=x.dataset.per; pick=null; haptic('pick'); sh.top().render(); });
     b.querySelectorAll('[data-m]').forEach(x=>x.onclick=()=>{ const q=ym.split('-').map(Number), t=new Date(Date.UTC(q[0],q[1]-1+Number(x.dataset.m),1)); ym=t.toISOString().slice(0,7); pick=null; haptic('pick'); sh.top().render(); });
@@ -2141,13 +2188,21 @@ function settingsSheet(){
   const sh=openSheet({detent:'full'});
   sh.push({title:'Настройки', render(b){
     const pend=M.filter(m=>m.status==='pending').length;
-    const row=(k,t,v)=>'<button class="row" data-lv="'+k+'" style="width:100%;text-align:left"><div class="mid"><div class="nm">'+t+'</div></div><span class="t2">'+(v==null?'':v)+'</span><span class="chev">›</span></button>';
+    // строка как в «Настройках» iPhone: цветной значок, название, значение, стрелка
+    const SI={w:['#5e8bff','<circle cx="12" cy="8" r="3.5"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/>'],c:['#34c77b','<circle cx="9" cy="8.5" r="3"/><circle cx="16.5" cy="9.5" r="2.5"/><path d="M3.5 19.5a5.5 5.5 0 0 1 11 0M14.5 14.6a4.5 4.5 0 0 1 6 4.9"/>'],
+      acc:['#ff9f0a','<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>'],chats:['#2aabee','<path d="M21 4 3 11l6 2 2 6 3-4 5 4Z"/>'],hours:['#bf5af2','<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/>'],
+      tariff:['#30b0c7','<path d="M12 3v18M16.5 7H10a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6H7"/>'],hand:['#ff6b5e','<path d="M7 17 17 7M8 7h9v9"/>'],exp:['#8e8e93','<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>'],
+      iph:['#636366','<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>'],me:['#ffd60a','<circle cx="12" cy="9" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>'],about:['#8e8e93','<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>']};
+    const row=(k,t,v)=>{ const i=SI[k]; return '<button class="row srow" data-lv="'+k+'" style="width:100%;text-align:left">'+(i?'<span class="si" style="--sc:'+i[0]+'"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+i[1]+'</svg></span>':'')+
+      '<div class="mid"><div class="nm">'+t+'</div></div><span class="t2">'+(v==null?'':v)+'</span><span class="chev" aria-hidden="true">'+IC.chevR+'</span></button>'; };
+    const grp=t=>'<span class="cap">'+t+'</span>';
+    const vDate=(()=>{ const m=String(APP_VERSION).match(/^(\d{4})-(\d\d)-(\d\d)/); return m?'от '+Number(m[3])+' '+MONGEN[Number(m[2])-1]:APP_VERSION; })();
     b.innerHTML=
-      '<div class="list plain">'+row('w','Операторы',S.workers.filter(w=>w.active!==false).length)+row('c','Кастомеры',S.customers.filter(c=>c.active!==false).length)+'</div>'+
-      (isOwner?'<div class="list plain" style="margin-top:14px">'+row('acc','Доступ',pend?'<span class="dot live"></span> '+pend+' '+plural(pend,'запрос','запроса','запросов'):'')+row('chats','Чаты бота','')+row('hours','Доступ к журналу часов','')+'</div>':'')+
-      '<div class="list plain" style="margin-top:14px">'+row('tariff','Тариф','100 × 3, дальше 50')+(locked?'':row('hand','Не роздано и ручная выдача',(()=>{ const hd=handDue(), t=hd.kassa+Object.values(hd.w).reduce((q,v)=>q+v,0); return hd.any?m$(t):'0 $'; })()))+row('exp','Выгрузка','')+'</div>'+
-      (TG&&canWrite?'<div class="list plain" style="margin-top:14px">'+row('iph','Подключить iPhone','')+'</div>':'')+
-      '<div class="list plain" style="margin-top:14px">'+row('me',user?(isOwner?'Владелец':'Можно править'):'Вход владельца',user&&!tgAccount(user)?esc(user.email||''):'')+row('about','О версии',APP_VERSION)+'</div>';
+      grp('Люди')+'<div class="list plain">'+row('w','Операторы',S.workers.filter(w=>w.active!==false).length)+row('c','Кастомеры',S.customers.filter(c=>c.active!==false).length)+'</div>'+
+      (isOwner?grp('Доступ')+'<div class="list plain">'+row('acc','Кто может открыть',pend?'<span class="dot live"></span> '+pend+' '+plural(pend,'запрос','запроса','запросов'):'')+row('chats','Чаты бота','')+row('hours','Журнал часов','')+'</div>':'')+
+      grp('Деньги')+'<div class="list plain">'+row('tariff','Тариф','100 × 3, дальше 50')+(locked?'':row('hand','Ручные выдачи',(()=>{ const hd=handDue(), t=hd.kassa+Object.values(hd.w).reduce((q,v)=>q+v,0); return hd.any?m$(t):'0 $'; })()))+row('exp','Выгрузка','')+'</div>'+
+      grp('Приложение')+'<div class="list plain">'+(TG&&canWrite?row('iph','Подключить iPhone',''):'')+
+      row('me',user?(isOwner?'Владелец':'Можно править'):'Вход владельца',user&&!tgAccount(user)?esc(user.email||''):'')+row('about','Версия',vDate)+'</div>';
     b.querySelectorAll('[data-lv]').forEach(r=>r.onclick=()=>{ haptic('tap'); ({w:()=>peopleLevel(sh,'w'),c:()=>peopleLevel(sh,'c'),acc:()=>accessLevel(sh),chats:()=>chatsLevel(sh),hours:()=>hoursAccessLevel(sh),
       tariff:()=>tariffLevel(sh),hand:()=>manualIssueLevel(sh),iph:()=>iphoneLevel(sh),exp:()=>exportLevel(sh),me:()=>meLevel(sh),about:()=>aboutLevel(sh)})[r.dataset.lv](); });
   }});
@@ -2171,7 +2226,7 @@ function hoursAccessLevel(sh){
           seen?'Был в журнале · '+dayText(khParts(Date.parse(seen)).d)+' в '+khParts(Date.parse(seen)).t:'Подключён';
         return '<div class="row"><div class="mid"><div class="nm">'+esc(device.name||'Без имени')+'</div>'+
           '<div class="sm">'+esc(status)+'</div></div><button class="pill" data-name="'+device.id+'" data-current="'+esc(device.name||'')+
-          '" aria-label="Изменить имя">✎</button><button class="pill" data-off="'+device.id+'">Отключить</button></div>';
+          '" aria-label="Изменить имя">'+IC.pencil+'</button><button class="pill" data-off="'+device.id+'">Отключить</button></div>';
       }).join('')||'<p class="lead">Подключений пока нет.</p>';
       if(list.rendered!==html) list.innerHTML=list.rendered=html;
     }catch{ if(!list.rendered) list.textContent='Не удалось загрузить подключения.'; }
@@ -2244,7 +2299,7 @@ function peopleLevel(sh,k){
     b.innerHTML='<div style="display:flex;gap:8px;margin-bottom:12px"><input data-new type="search" placeholder="'+(locked?'Найти':'Найти или вписать нового')+'">'+(locked?'':'<button class="pill" data-add style="height:48px">Добавить</button>')+'</div>'+
       '<div class="list">'+list.map(p=>'<div class="row" data-id="'+p.id+'" style="opacity:'+(p.active===false?.45:1)+'">'+avHTML(p.name,'s')+'<div class="mid"><div class="nm">'+esc(p.name)+(p.is_me?' · это я':'')+'</div>'+
         (p.active===false?'<div class="sm">в архиве</div>':'')+'</div>'+
-        (locked?'':(k==='w'&&isOwner?'<button class="pill" data-tg aria-pressed="'+!!p.tg_id+'">TG</button>':'')+'<button class="pill" data-ren>✎</button><button class="pill" data-arc>'+(p.active===false?'вернуть':'в архив')+'</button>')+'</div>').join('')+'</div>'+
+        (locked?'':(k==='w'&&isOwner?'<button class="pill" data-tg aria-pressed="'+!!p.tg_id+'">TG</button>':'')+'<button class="pill" data-ren aria-label="Изменить имя">'+IC.pencil+'</button><button class="pill" data-arc>'+(p.active===false?'вернуть':'в архив')+'</button>')+'</div>').join('')+'</div>'+
       '<div class="note">Архив прячет человека из выбора, старые смены остаются как были.</div>';
     const T=k==='w'?'workers':'customers', all=k==='w'?S.workers:S.customers;
     const same=(n,skip)=>all.find(x=>x.id!==skip&&String(x.name).trim().toLowerCase()===n.toLowerCase());
@@ -2359,7 +2414,7 @@ function tariffLevel(sh){
 }
 // ручная выдача — редкий случай: аванс оператору или расход из кассы
 function manualIssueLevel(sh){
-  sh.push({title:'Не роздано', render(b){
+  sh.push({title:'Ручные выдачи', render(b){
     const hd=handDue(); let kind='expense', wid=null;
     b.innerHTML='<div class="lead">Обычно не нужна: когда кастомер платит, деньги уже розданы. Здесь — аванс оператору или расход из кассы.</div>'+
       '<div class="card" style="margin-bottom:12px"><div class="kv"><span>Касса к выдаче</span><b>'+m$(hd.kassa)+'</b></div>'+Object.keys(hd.w).filter(k=>Math.abs(hd.w[k])>0.004).map(k=>'<div class="kv"><span>'+esc(wName(k))+'</span><b>'+m$(hd.w[k])+'</b></div>').join('')+'</div>'+
@@ -2442,7 +2497,7 @@ function renderDrawer(){
   if(!on){ setDrawer(false,true); return; }
   const dl=debts(), tot=dl.reduce((a,x)=>a+x.total,0), wk=weekStats();
   dr.querySelector('.dhead').innerHTML='<div class="dt">Сводка</div><div class="dchips">'+
-    '<span class="'+(tot>0.004?'w':'ok')+'">'+(tot>0.004?'Должны '+m$(tot):'Все рассчитаны ✓')+'</span><span>Неделя '+m$(wk.sum)+'</span></div><div class="dchev">˄</div>';
+    '<span class="'+(tot>0.004?'w':'ok')+'">'+(tot>0.004?'Должны '+m$(tot):'Все рассчитаны ✓')+'</span><span>Неделя '+m$(wk.sum)+'</span></div><div class="dchev">'+IC.chevU+'</div>';
   const body=dr.querySelector('.dbody'), keep=body.scrollTop;
   body.innerHTML=dashboardHTML(true); body.scrollTop=keep;
   bindDashboard(body);

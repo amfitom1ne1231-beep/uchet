@@ -753,3 +753,34 @@ html,body{background:#000}
   .sheet{border-radius:22px 22px 0 0}
 }
 .btn.busy{animation:pulse 1s ease-in-out infinite}
+
+/* ======================= ИКОНКИ (единый набор) ======================= */
+.ic{display:inline-block;flex:0 0 auto;vertical-align:middle}
+.lh .back{display:flex;align-items:center;gap:1px;margin-left:-4px}
+.calhead button{display:grid;place-items:center}
+.snote .ic{vertical-align:-1px;opacity:.8;margin-right:2px}
+.btn .bt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn .ic{margin:0 -2px}
+.acts i .ic{width:16px;height:16px}
+.mrow .av.s{color:var(--t2)}
+#menu .acts button span{display:grid;place-items:center;color:var(--t2)}
+#menu .acts button.del span{color:var(--live)}
+.keypad button{display:grid;place-items:center}
+.chev .ic,.dchev .ic{display:block}
+#drawer .dchev{transform:none}
+#drawer.up .dchev{transform:rotate(180deg)}
+/* «Закончить смену» — обычная кнопка, квадрат «стоп» красный */
+.finbtn{margin-top:16px}
+.finbtn .ic{color:var(--live)}
+.finbtn:disabled{opacity:.5}
+
+/* ======================= ПОДПИСИ РАЗДЕЛОВ, НАСТРОЙКИ, ЦИФРЫ ======================= */
+/* подписи обычными буквами, крупнее — как в нынешних iOS, а не ЗАГЛАВНЫМИ мелко */
+.cap{font-size:17px;font-weight:600;letter-spacing:-.01em;color:var(--t1);text-transform:none;margin:26px 4px 10px}
+.sheet .cap{font-size:15px;color:var(--t2);margin:22px 4px 8px}
+/* настройки: цветной квадратный значок слева */
+.srow .si{width:29px;height:29px;flex:0 0 29px;border-radius:8px;display:grid;place-items:center;background:var(--sc);color:#fff;margin-left:-2px}
+.list.plain .srow+.srow:before{left:57px}
+.sheet .lc>.cap:first-child{margin-top:6px}
+/* суммы в строках — один вес */
+.debtor .amt{font-weight:500}
