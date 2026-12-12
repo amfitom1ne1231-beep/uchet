@@ -82,11 +82,13 @@ function pauseText(min){
   const h=Math.floor(min/60), m=min%60;
   return (h?h+' ч':'')+(h&&m?' ':'')+(m?m+' мин':'');
 }
+// центы всегда двумя цифрами: 140,70 $, а не 140,7 $ (иначе сумма на смене прыгает по ширине)
 function money(v){
-  const r=Math.round(Number(v)*100)/100;
-  const s=String(Math.abs(r)).replace('.',',').split(',');
-  return (r<0?'−':'')+s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'\u00a0')+(s[1]?','+s[1]:'')+'\u00a0$';
+  const r=Math.round(Number(v)*100)/100, a=Math.abs(r), int=Math.floor(a+1e-9), c=Math.round((a-int)*100);
+  return (r<0?'−':'')+String(int).replace(/\B(?=(\d{3})+(?!\d))/g,'\u00a0')+(c?','+String(c).padStart(2,'0'):'')+'\u00a0$';
 }
+// часы с одной цифрой после запятой: 18,5 ч
+const hrs1=ms=>String(Math.round(ms/36e5*10)/10).replace('.',',');
 const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 function hourWord(n){const a=n%10,b=n%100;
   if(a===1&&b!==11)return 'час'; if(a>=2&&a<=4&&(b<12||b>14))return 'часа'; return 'часов';}
@@ -752,7 +754,10 @@ function initials(name){
   const w=String(name||'?').trim().split(/\s+/).filter(Boolean);
   // как в «Контактах»: два слова — две буквы, одно — первая заглавная и вторая строчная (Sa, Ор, 00)
   if(w.length>1) return (w[0][0]+w[1][0]).toUpperCase();
-  const x=w[0]||'?'; return x[0].toUpperCase()+(x[1]||'').toLowerCase();
+  const x=w[0]||'?';
+  // имя из цифр («001») — инициалы «00» ничего не говорят: показываем цифры целиком (до трёх)
+  if(/^\d+$/.test(x)) return x.slice(-3);
+  return x[0].toUpperCase()+(x[1]||'').toLowerCase();
 }
 const PALETTE=['#8fb3ff','#a7d88b','#e8c07d','#f29bab','#c4a6f5','#8fd6f0','#86d8c4','#f5a97f','#b9c3ef','#9ee6df','#e6cf9a','#d2a8e8'];
 function personColor(name){ let h=0; const s=String(name||''); for(let i=0;i<s.length;i++) h=(h*31+s.charCodeAt(i))>>>0; return PALETTE[h%PALETTE.length]; }

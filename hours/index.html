@@ -11,9 +11,9 @@
 <title>Часы смен</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="../icon-180.png">
-<link rel="stylesheet" href="../theme.css?v=1">
+<link rel="stylesheet" href="../theme.css?v=2026-12-13.1">
 <link rel="stylesheet" href="hours.css?v=9">
-<script src="../core.js?v=2026-11-15.8" defer></script>
+<script src="../core.js?v=2026-12-13.1" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.min.js" defer></script>
 <script src="hours.js?v=10" defer></script>
 </head>
@@ -26,7 +26,7 @@
       <form id="connect" class="card connect" hidden>
         <p class="lead" id="install-hint">На iPhone откройте эту страницу в Safari и выберите «Поделиться» → «На экран Домой». Затем откройте приложение с иконки и введите код.</p>
         <label for="code">Одноразовый код</label>
-        <input id="code" type="text" maxlength="40" required autocapitalize="off" autocomplete="off" spellcheck="false">
+        <input id="code" type="text" maxlength="40" required autocapitalize="off" autocorrect="off" autocomplete="one-time-code" enterkeyhint="go" spellcheck="false">
         <button type="submit" class="btn">Подключить</button>
       </form>
       <section id="billboard" class="card hours-billboard" aria-label="Табло смен" hidden>

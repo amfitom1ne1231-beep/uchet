@@ -142,7 +142,7 @@ function myMoneyHTML(){
   const week=all.filter(x=>x.s.work_date>=wk), day=all.filter(x=>x.s.work_date===t);
   return '<span class="cap">Мои деньги</span><div class="card sheen tone-ok mymoney" style="'+sheenDelay()+'">'+avHTML(w.name,'')+
     '<div class="mid"><div class="t2" style="font-size:13px">'+esc(w.name)+' · эта неделя</div><div class="v" data-count="'+week.reduce((a,x)=>a+x.amount,0)+'">'+moneyHTML(week.reduce((a,x)=>a+x.amount,0))+'</div>'+
-    '<div class="t2" style="font-size:13px">'+Math.round(week.reduce((a,x)=>a+x.ms,0)/36e5*10)/10+' ч · сегодня '+m$(day.reduce((a,x)=>a+x.amount,0))+'</div></div></div>';
+    '<div class="t2" style="font-size:13px">'+hrs1(week.reduce((a,x)=>a+x.ms,0))+' ч · сегодня '+m$(day.reduce((a,x)=>a+x.amount,0))+'</div></div></div>';
 }
 // «За этим столом»: старые долги тех, кто сейчас сидит
 function tableDebtsHTML(){
@@ -218,6 +218,14 @@ function syncSheets(){
 }
 if(TG && tgv('6.1')) TG.BackButton.onClick(()=>{ const s=sheets[sheets.length-1]; if(!s) return; if(s.levels.length>1) s.pop(); else s.close(); });
 $('#scrim').onclick=()=>{ const s=sheets[sheets.length-1]; if(s) s.close(); };
+// Esc (Mac, клавиатура): закрыть меню, верхнюю панель (или шаг назад в ней), развёрнутую шторку
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||e.isComposing) return;
+  const m=$('#menu'); if(m&&m.classList.contains('on')){ m.click(); e.preventDefault(); return; }
+  const s=sheets[sheets.length-1];
+  if(s){ e.preventDefault(); if(s.levels.length>1) s.pop(); else s.close(); return; }
+  if(drawerUp){ e.preventDefault(); setDrawer(false); }
+});
 function openSheet(o){
   o=o||{};
   const el=document.createElement('div'); el.className='sheet';
@@ -400,9 +408,11 @@ function longPress(el,fn){
 function contextMenu(card,acts){
   const m=$('#menu'), r=card.getBoundingClientRect();
   const clone=card.cloneNode(true); clone.classList.add('lift'); clone.style.top=r.top+'px'; clone.style.height=r.height+'px';
+  clone.style.left=r.left+'px'; clone.style.right='auto'; clone.style.width=r.width+'px';   // на широком экране карточка не у края окна
   const box=document.createElement('div'); box.className='acts glass';
   const below=r.bottom+12+acts.length*50<innerHeight-40;
   box.style.top=(below?r.bottom+10:Math.max(20,r.top-10-acts.length*50))+'px';
+  box.style.right=Math.max(16,innerWidth-r.right)+'px';
   acts.forEach(a=>{ const b=document.createElement('button'); b.innerHTML=esc(a.label)+'<span>'+(a.icon||'')+'</span>'; if(a.danger) b.className='del';
     b.onclick=ev=>{ ev.stopPropagation(); close(); haptic('tap'); a.fn(); }; box.appendChild(b); });
   m.innerHTML=''; m.appendChild(clone); m.appendChild(box); m.classList.add('on');
@@ -509,7 +519,9 @@ document.querySelectorAll('#nav .nt').forEach(b=>b.onclick=()=>goTab(b.dataset.t
 $('#gear').onclick=()=>settingsSheet();
 function syncMini(){
   const sc=tab==='now'?$('#scrNow'):$('#scrHist');
-  $('#mini').textContent=tab==='now'?'Учёт':'История';
+  // на «Сейчас» вверху — та же фраза, что в шапке («Идёт смена», «Доброй ночи, Sam»), а не слово «Учёт»
+  const ph=tab==='now'&&$('#scrNow .nowhead .ph:not(.out) .tx');
+  $('#mini').textContent=tab==='now'?(ph?ph.textContent:'Сейчас'):'История';
   $('#mini').classList.toggle('on',sc.scrollTop>44);
 }
 ['#scrNow','#scrHist'].forEach(function(id){
@@ -966,11 +978,12 @@ function periodPays(R){
 // сводка за период: смены, часы, сумма, получено, висит долгом; выбран человек — его цифры
 function summaryHTML(R){
   const pid=chipPerson(), sh=periodShifts(R), pays=periodPays(R);
+  if(histSeg==='money' && !pid) return moneySummaryHTML(R,sh,pays);
   let a,b,c,d,e,title;
   if(pid){
     const w=isWorker(pid), ses=personSessions(w?'w':'c',pid).filter(x=>inRange(x.s.work_date,R));
     title=(w?wName(pid):cName(pid))+' · '+R.name;
-    a=ses.length+' '+plural(ses.length,'смена','смены','смен'); b=String(Math.round(ses.reduce((q,x)=>q+x.ms,0)/36e5*10)/10).replace('.',',')+' ч';
+    a=ses.length+' '+plural(ses.length,'смена','смены','смен'); b=hrs1(ses.reduce((q,x)=>q+x.ms,0))+' ч';
     c=ses.reduce((q,x)=>q+x.amount,0); d=w?null:pays.reduce((q,p)=>q+p.amount,0); e=w?0:ses.reduce((q,x)=>q+x.due,0);
   } else {
     title=R.name.charAt(0).toUpperCase()+R.name.slice(1);
@@ -983,6 +996,21 @@ function summaryHTML(R){
     '<div class="hsv" data-count="'+c+'">'+moneyHTML(c)+'</div><div class="t2" style="font-size:13.5px">'+a+' · '+b+(pid&&isWorker(pid)?' · заработал':pid?' · принёс':'')+'</div>'+
     '<div class="hsr">'+(d!=null?'<div><span>получено</span><b style="color:var(--ok)">'+m$(d)+'</b></div>':'')+
       '<div><span>висит долгом</span><b style="color:'+(e>0.004?'var(--debt)':'var(--t2)')+'">'+m$(e)+'</b></div></div></div>';
+}
+// «Расчёты»: сводка по деньгам, а не по сменам — сколько получили, сколько роздали вручную, сколько ещё висит
+function moneySummaryHTML(R,sh,pays){
+  const ops=S.ops.filter(o=>inRange(o.op_date,R));
+  const got=pays.reduce((q,p)=>q+p.amount,0)+ops.filter(o=>o.kind==='income').reduce((q,o)=>q+(Number(o.amount)||0),0);
+  const out=ops.filter(o=>o.kind==='payout'||o.kind==='expense').reduce((q,o)=>q+(Number(o.amount)||0),0);
+  const debt=sh.reduce((q,s)=>q+(s.custLinks||[]).reduce((z,l)=>z+due(l),0),0);
+  const who=new Set(pays.map(p=>p.customer_id)).size;
+  const title=R.name.charAt(0).toUpperCase()+R.name.slice(1);
+  return '<div class="card hsum sheen '+(debt>0.004?'tone-debt':'tone-money')+'" style="'+sheenDelay()+'">'+
+    '<div class="hst"><span>'+esc(title)+' · получено</span><button class="pill" data-report>Отчёт</button></div>'+
+    '<div class="hsv" data-count="'+got+'">'+moneyHTML(got)+'</div><div class="t2" style="font-size:13.5px">'+
+      (pays.length?pays.length+' '+plural(pays.length,'оплата','оплаты','оплат')+' · '+who+' '+plural(who,'человек','человека','человек'):'оплат не было')+'</div>'+
+    '<div class="hsr">'+(out>0.004?'<div><span>роздано вручную</span><b>'+m$(out)+'</b></div>':'')+
+      '<div><span>висит долгом</span><b style="color:'+(debt>0.004?'var(--debt)':'var(--t2)')+'">'+m$(debt)+'</b></div></div></div>';
 }
 // лента дней: столбик дня по сумме смен (в «Расчётах» — по полученному)
 function dayStripHTML(R){
@@ -1215,7 +1243,7 @@ function peopleHTML(R){
   const rows=peopleRows(R), owe=rows.filter(x=>x.debt>0.004), tot=owe.reduce((a,x)=>a+x.debt,0), hrs=rows.reduce((a,x)=>a+x.ms,0);
   let h='<div class="card hsum sheen '+(tot>0.004?'tone-debt':'tone-ok')+'" style="'+sheenDelay()+'"><div class="hst"><span>'+(tot>0.004?'Должны':'Долгов нет')+'</span></div>'+
     '<div class="hsv">'+(tot>0.004?moneyHTML(tot):'<span style="color:var(--ok)">✓</span>')+'</div>'+
-    '<div class="t2" style="font-size:13.5px">'+owe.length+' из '+rows.length+' должны · '+Math.round(hrs/36e5)+' ч за '+R.name+'</div></div>'+
+    '<div class="t2" style="font-size:13.5px">'+(!owe.length?'никто не должен':owe.length===rows.length?(rows.length>1?'все '+rows.length+' должны':'должен'):owe.length+' из '+rows.length+' '+plural(owe.length,'должен','должны','должны'))+' · '+Math.round(hrs/36e5)+' ч за '+R.name+'</div></div>'+
     '<div class="pills" style="margin:12px 0 10px">'+[['debt','Долг'],['hours','Больше сидел'],['brought','Больше принёс'],['away','Давно не был'],['name','А–Я']]
       .map(c=>'<button class="pill" data-sort="'+c[0]+'" aria-pressed="'+(pplSort===c[0])+'">'+c[1]+'</button>').join('')+'</div>';
   if(!rows.length) return h+'<div class="empty">Никого не нашлось</div>';
@@ -1223,7 +1251,7 @@ function peopleHTML(R){
     const debt=x.debt>0.004, old=debt?Math.round((Date.parse(today()+'T00:00Z')-Date.parse(x.oldest+'T00:00Z'))/864e5):0;
     return '<div class="swipe sheen'+(debt?' tone-debt':'')+'" data-pp="'+x.id+'" style="'+sheenDelay()+'"><div class="under"><span class="r">Заплатил всё</span><span class="l"><button data-prof>Профиль</button></span></div>'+
       '<div class="face"><div class="debtor">'+avHTML(x.name)+'<div class="mid"><div class="nm">'+esc(x.name)+'</div>'+
-        '<div class="sm">'+(x.n?Math.round(x.ms/36e5*10)/10+' ч · '+x.n+' '+plural(x.n,'смена','смены','смен'):'не сидел')+' · '+lastSeen(x.last)+'</div>'+
+        '<div class="sm">'+(x.n?hrs1(x.ms)+' ч · '+x.n+' '+plural(x.n,'смена','смены','смен'):'не сидел')+' · '+lastSeen(x.last)+'</div>'+
         activityStrip(x.all).replace('class="strip"','class="strip" style="--pc:'+personColor(x.name)+'"')+'</div>'+
         '<div class="rt">'+(debt?'<div class="sum" style="color:var(--debt)">'+moneyHTML(x.debt)+'</div><span class="st debt">'+(old>7?old+' дн.':'долг')+'</span>'
           :advOf(x.id).total>0.004?'<div class="sum" style="color:var(--ok)">+'+moneyHTML(advOf(x.id).total)+'</div><span class="st ok">аванс</span>'
@@ -1404,12 +1432,16 @@ function plusSheet(mode0){
       st.onclick=async function(){
         if(!liveReady()) return;
         if(runningLive().length && !await ask('Уже идёт смена. Начать ещё одну параллельно?')) return;
-        this.disabled=true;
-        const {data,error}=await sb.from('live_shifts').insert({worker_ids:selW}).select().single();
-        if(error){ this.disabled=false; return fail(error,'Смена не началась'); }
+        const btn=this; btn.disabled=true; btn.classList.add('busy');
+        // упал запрос (нет сети, сервер не ответил) — кнопка снова живая и сказано, что не вышло; иначе она навсегда серая
+        let data;
+        try{ const r=await sb.from('live_shifts').insert({worker_ids:selW}).select().single(); if(r.error) throw r.error; data=r.data; }
+        catch(e){ btn.disabled=false; btn.classList.remove('busy'); return fail(e,'Смена не началась'); }
         putLive(data);
-        for(const cid of selC){ const r=await sb.rpc('live_player',{p_id:data.id,p_customer:cid,p_action:'sit'}); if(r.data&&r.data.id) putLive(r.data); }
+        let miss=0;
+        for(const cid of selC){ try{ const r=await sb.rpc('live_player',{p_id:data.id,p_customer:cid,p_action:'sit'}); if(r.data&&r.data.id) putLive(r.data); else miss++; }catch(e){ miss++; } }
         sh.close(true); afterStart(data);
+        if(miss) toast('Смена идёт, но '+(miss>1?'кастомеры не сели':'кастомер не сел')+' — посади через «+»',true);
       };
       return;
     }
@@ -2066,7 +2098,7 @@ function profileSheet(k,id){
     let h='<div class="phead">'+avHTML(k==='c'?cName(id):wName(id),'xl')+'<div><div class="t2" style="font-size:13.5px">'+(k==='c'?'кастомер':'оператор')+' · был '+lastSeen(all.length?all[0].s.work_date:null)+'</div>'+
         (d?'<div class="pdebt">должен <b>'+m$(d.total)+'</b>'+(openMoney(id).paid>0.004?'<span class="t2" style="font-size:13.5px"> · выплачено '+m$(openMoney(id).paid)+' из '+m$(openMoney(id).charged)+'</span>':'')+'</div>':k==='c'?'<div class="pdebt ok">'+(advOf(id).total>0.004?'аванс <b>+'+m$(advOf(id).total)+'</b> — зачтётся в следующие смены':'долгов нет ✓')+'</div>':'<div class="pdebt ok">'+(w.tg_id?'Telegram привязан':'Telegram не привязан')+'</div>')+'</div></div>'+
       '<div class="segmini" style="margin-top:14px">'+[['w','Неделя'],['m','Месяц'],['a','Всё']].map(p=>'<button data-per="'+p[0]+'" aria-pressed="'+(per===p[0])+'">'+p[1]+'</button>').join('')+'</div>'+
-      '<div class="tiles">'+tile(Math.round(hrs/36e5*10)/10,'часов')+tile(inP.length,plural(inP.length,'смена','смены','смен'))+
+      '<div class="tiles">'+tile(hrs1(hrs),'часов')+tile(inP.length,plural(inP.length,'смена','смены','смен'))+
         tile(m$(money),k==='c'?'принёс':'заработал')+(k==='c'?tile(d?m$(d.total):'0 $','долг',d?'warn':''):tile(inP.length?Math.round(hrs/36e5/inP.length*10)/10:0,'ч в среднем'))+'</div>'+
       (d&&!locked?'<button class="btn" data-settle style="margin-top:12px">Оплата · долг '+m$(d.total)+'</button>':k==='c'&&!locked?'<button class="btn sec" data-settle style="margin-top:12px">Оплата · принять вперёд'+(custPays(id).length?' или исправить':'')+'</button>':k==='c'&&custPays(id).length?'<button class="btn sec" data-settle style="margin-top:12px">Оплаты</button>':'');
     // с кем обычно сидит / работает
@@ -2409,7 +2441,7 @@ function renderDrawer(){
   dr.classList.toggle('show',on); $('#scrNow').classList.toggle('withdrawer',on);
   if(!on){ setDrawer(false,true); return; }
   const dl=debts(), tot=dl.reduce((a,x)=>a+x.total,0), wk=weekStats();
-  dr.querySelector('.dhead').innerHTML='<div class="dt">Учёт</div><div class="dchips">'+
+  dr.querySelector('.dhead').innerHTML='<div class="dt">Сводка</div><div class="dchips">'+
     '<span class="'+(tot>0.004?'w':'ok')+'">'+(tot>0.004?'Должны '+m$(tot):'Все рассчитаны ✓')+'</span><span>Неделя '+m$(wk.sum)+'</span></div><div class="dchev">˄</div>';
   const body=dr.querySelector('.dbody'), keep=body.scrollTop;
   body.innerHTML=dashboardHTML(true); body.scrollTop=keep;
