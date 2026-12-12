@@ -664,6 +664,14 @@ async function fetchAll(){
     if(err) throw err.error;
     return r.map(x=>x.data||[]);
   }
+  // учёт внутри iPhone/Mac-приложения потерял вход — приложение возьмёт свежий по ключу устройства и перезагрузит
+  const nat=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.uchet;
+  if(!TG && nat){
+    // не больше трёх просьб в минуту — если вход не приживается, не крутиться в перезагрузках
+    try{ const t=Date.now(), a=JSON.parse(sessionStorage.getItem('authNeed')||'[]').filter(x=>t-x<60000);
+      if(a.length<3){ a.push(t); sessionStorage.setItem('authNeed',JSON.stringify(a)); nat.postMessage(JSON.stringify({auth:'need'})); } }catch(_){}
+    throw gateErr({status:'app'});
+  }
   if(!TG) throw gateErr({status:'closed'});
   const t0=Date.now();
   const {data,error}=await sb.functions.invoke('tg-access',{body:{initData:TG.initData}});

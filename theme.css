@@ -784,3 +784,6 @@ html,body{background:#000}
 .sheet .lc>.cap:first-child{margin-top:6px}
 /* суммы в строках — один вес */
 .debtor .amt{font-weight:500}
+/* «Получил …» — кнопка вместо ползунка; «off» — ещё не всё выбрано: тусклая, но нажатие подскажет, чего не хватает */
+.paybtn{margin-top:16px}
+.paybtn.off{opacity:.4}

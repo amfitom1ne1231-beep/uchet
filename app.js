@@ -459,20 +459,15 @@ function contextMenu(card,acts){
 
 /* ======================= ПОЛЗУНОК «ПРОТЯНИ» ======================= */
 // Тянешь кружок вправо — текст тает, полоса светлеет. Дотянул — двойная вибрация и действие.
-function sliderHTML(label,attr){ return '<div class="slider" '+(attr||'')+'><div class="fill"></div><div class="lbl">'+esc(label)+'</div>'+
-  '<div class="knob"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div></div>'; }
-function bindSlider(sl,fn){
-  const knob=sl.querySelector('.knob'), fill=sl.querySelector('.fill'), lbl=sl.querySelector('.lbl');
-  let x0=null, max=0, x=0;
-  const set=v=>{ x=v; knob.style.transform='translateX('+v+'px)'; fill.style.width=(v+56)+'px'; lbl.style.opacity=String(1-v/max*1.3); };
+// подтверждение оплаты — обычная кнопка (раньше «протяни»); ошибиться не страшно: после записи 5 с висит «Отменить»
+function sliderHTML(label,attr){ return '<button class="btn paybtn" '+(attr||'')+'>'+esc(label)+'</button>'; }
+function bindSlider(btn,fn){
   let busy=false;
-  knob.addEventListener('pointerdown',e=>{ if(busy) return; x0=e.clientX; max=sl.clientWidth-60; sl.classList.remove('go'); try{ knob.setPointerCapture(e.pointerId); }catch(_){} haptic('tap'); });
-  knob.addEventListener('pointermove',e=>{ if(x0==null) return; set(Math.max(0,Math.min(max,e.clientX-x0))); });
-  const up=()=>{ if(x0==null) return; x0=null; sl.classList.add('go');
-    if(x>=max*0.88){ set(max); haptic('double'); busy=true; sl.classList.add('busy');
-      setTimeout(async()=>{ try{ await fn(); }finally{ busy=false; sl.classList.remove('busy'); if(sl.isConnected){ set(0); lbl.style.opacity=''; } } },120); }
-    else { set(0); lbl.style.opacity=''; } };
-  knob.addEventListener('pointerup',up); knob.addEventListener('pointercancel',up);
+  btn.onclick=async()=>{
+    if(busy) return; busy=true; btn.classList.add('busy'); if(!btn.classList.contains('off')) haptic('double');
+    try{ await fn(); }catch(e){ fail(e); }
+    finally{ busy=false; if(btn.isConnected) btn.classList.remove('busy'); }
+  };
 }
 
 /* ======================= БАРАБАНЫ ВРЕМЕНИ И КЛАВИАТУРА ======================= */
@@ -1859,7 +1854,7 @@ function settleSheet(cid,dest0){
       (pv?'<div class="card alloc">'+pv.items.map(it=>'<div class="kv"><span>'+(it.rest>0.004?'◐ ':'✓ ')+dayText(it.s.work_date)+' · '+m$(it.due)+'</span><b>'+(it.rest>0.004?'останется '+m$(it.rest):'закрыта')+'</b></div>'+noteLine(it.s)).join('')+'</div>':'')+
       (can?(pv?'<div class="flowline">→ '+splitText(pv.split)+'</div>'+destSegHTML(dest)+
           '<div class="note" style="text-align:center">из долга: операторам '+m$(dp.w)+' · кассе '+m$(dp.k)+(free?'':' · больше можно только «По долям»')+'</div>':'')+
-        sliderHTML(ready?'протяни — получил '+m$(over>0.004&&!noDebt&&ov.mode==='chg'?T:amt):amt>0.004?'выбери: аванс или сдача':'впиши сумму','data-go'):''))+
+        sliderHTML(ready?'Получил '+m$(over>0.004&&!noDebt&&ov.mode==='chg'?T:amt):amt>0.004?'Выбери: аванс или сдача':'Впиши сумму','data-go'):''))+
       paysListHTML(cid,5)+
       '<button class="btn ghost" data-prof style="margin-top:8px">Профиль'+IC.chevR+'</button>';
     const ab=b.querySelector('[data-amt]'); if(ab) ab.onclick=()=>pickAmount(sh,{title:'Сколько отдал',lead:noDebt?'Долга нет — сумма останется авансом и сама зачтётся в следующие смены.':dest==='workers'?'Операторам он должен '+m$(T)+'. Остальное останется долгом.':dest==='kassa'?'Кассе он должен '+m$(T)+'. Остальное останется долгом.':'Долг — '+m$(T)+'. Меньше — остальное останется долгом. Больше — спрошу, что с лишними: аванс или сдача.',
@@ -1957,7 +1952,7 @@ function settleShiftSheet(sid){
         '<button class="a num" data-amt="'+l.id+'">'+m$(on?v:due(l))+'</button>'+
         '<div class="seg'+(on?'':' debt')+'"><button data-on="'+l.id+'" aria-pressed="'+on+'">'+(part?'Часть':'Заплатил')+'</button><button data-off="'+l.id+'" aria-pressed="'+!on+'">Долг</button></div></div>'; }).join('')+'</div>'+
       '<div class="flowline">'+(sum>0.004?m$(sum)+' → <b>кассе '+m$(sp.kassa)+'</b>'+Object.keys(sp.w).map(k=>' · <b>'+esc(wName(k))+' '+m$(sp.w[k])+'</b>').join(''):'Отметь, кто заплатил')+'</div>'+(sum>0.004?destSegHTML(dest):'')+
-      sliderHTML(sum>0.004?'протяни — получил '+m$(sum):'никто не отмечен','data-go');
+      sliderHTML(sum>0.004?'Получил '+m$(sum):'Никто не отмечен','data-go');
     b.querySelectorAll('[data-on]').forEach(x=>x.onclick=()=>{ haptic('soft'); const l=owing.find(z=>z.id===x.dataset.on); pick[l.id]=destCap(s,l,dest); if(pick[l.id]<=0.004) toast(dest==='workers'?'Операторам он уже всё отдал':'Кассе он уже всё отдал'); sh.top().render(); });
     b.querySelectorAll('[data-off]').forEach(x=>x.onclick=()=>{ haptic('soft'); pick[x.dataset.off]=0; sh.top().render(); });
     bindDest(b,v=>{ dest=v; owing.forEach(l=>{ if(pick[l.id]>0.004) pick[l.id]=destCap(s,l,dest); }); sh.top().render(); });
@@ -1986,7 +1981,7 @@ function settleOneInShift(s,l){
       '<div class="flowline">выплачено <b>'+m$(paid0+toDebt)+'</b> из '+m$(l.amount)+' · осталось <b'+(due(l)-toDebt>0.004?' style="color:var(--debt)"':'')+'>'+m$(due(l)-toDebt)+'</b></div>'+
       overHTML(over,ov,{others:others})+
       '<div class="flowline">'+(cap>0.004?'→ '+splitText(sp):'<span style="color:var(--debt)">'+(dest==='workers'?'Операторам за эту смену он уже всё отдал':'Кассе за эту смену он уже всё отдал')+'</span>')+'</div>'+destSegHTML(dest)+
-      sliderHTML(ready||!(amt>0.004)?'протяни — получил'+(over>0.004?' '+m$(ov.mode==='chg'?cap:amt):''):'выбери: аванс или сдача','data-go')+
+      sliderHTML(ready||!(amt>0.004)?'Получил'+(over>0.004?' '+m$(ov.mode==='chg'?cap:amt):' '+m$(amt)):'Выбери: аванс или сдача','data-go')+
       '<button class="btn ghost" data-note style="margin-top:8px">'+((S.shifts.find(x=>x.id===s.id)||s).note?IC.pencil+'<span class="bt">'+esc((S.shifts.find(x=>x.id===s.id)||s).note)+'</span>':IC.plus+'Заметка к смене')+'</button>';
     b.querySelector('[data-note]').onclick=()=>noteLevel(sh,s.id);
     bindDest(b,v=>{ dest=v; amt=0; sh.top().render(); });
@@ -2557,16 +2552,20 @@ function odo(el,text){
 const GATE={pending:['Доступ запрошен','Владелец учёта получил запрос. Как подтвердит — нажми «Проверить».'],
   blocked:['Нет доступа','Владелец закрыл тебе доступ к учёту.'],
   notg:['Открой заново','Закрой учёт и открой его снова кнопкой в боте.'],
-  closed:['Учёт закрыт','Учёт открывается через Telegram-бота, для тех, кого пустил владелец.']};
+  closed:['Учёт закрыт','Учёт открывается через Telegram-бота, для тех, кого пустил владелец.'],
+  app:['Вхожу заново','Приложение восстанавливает вход по ключу этого устройства — пара секунд.']};
 function closeGate(st){
-  S={workers:[],customers:[],shifts:[],ops:[],live:[],payments:[]}; safeStorage.removeItem(CKEY); renderAll();
+  // в приложении вход сейчас вернётся сам — данные с экрана не стираем
+  if(st.status!=='app'){ S={workers:[],customers:[],shifts:[],ops:[],live:[],payments:[]}; safeStorage.removeItem(CKEY); renderAll(); }
   const g=GATE[st.status]||GATE.closed, el=$('#gate');
   el.innerHTML='<div class="ic">🔒</div><h2>'+g[0]+'</h2><p>'+g[1]+(st.status==='pending'&&st.id?'<br><span class="num t3">'+esc(st.name||'')+' · id '+esc(st.id)+'</span>':'')+'</p>'+
-    (st.status==='pending'?'<button class="btn" data-retry>Проверить</button>':'')+'<button class="btn ghost" data-login>Я владелец — войти по почте</button>';
+    (st.status==='pending'?'<button class="btn" data-retry>Проверить</button>':st.status==='app'?'<button class="btn" data-retry>Повторить</button>':'')+
+    (st.status==='app'?'<p class="t3" data-late style="display:none;font-size:13px;margin-top:14px">Не выходит? Подключи устройство заново: Telegram → учёт → ⚙ → «Подключить iPhone».</p>':'<button class="btn ghost" data-login>Я владелец — войти по почте</button>');
   el.classList.add('on');
   const r=el.querySelector('[data-retry]'); if(r) r.onclick=()=>{ r.textContent='…'; boot(); };
   // закрыл вход, не войдя, — снова экран входа, а не пустой учёт
-  el.querySelector('[data-login]').onclick=()=>{ el.classList.remove('on'); meLevel(openSheet({detent:'half',onClose:()=>{ if(!user) el.classList.add('on'); }})); };
+  const lg=el.querySelector('[data-login]'); if(lg) lg.onclick=()=>{ el.classList.remove('on'); meLevel(openSheet({detent:'half',onClose:()=>{ if(!user) el.classList.add('on'); }})); };
+  const late=el.querySelector('[data-late]'); if(late) setTimeout(()=>{ if(late.isConnected) late.style.display=''; },12000);
 }
 
 /* ======================= ЗАПУСК ======================= */
