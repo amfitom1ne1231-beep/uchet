@@ -787,3 +787,58 @@ html,body{background:#000}
 /* «Получил …» — кнопка вместо ползунка; «off» — ещё не всё выбрано: тусклая, но нажатие подскажет, чего не хватает */
 .paybtn{margin-top:16px}
 .paybtn.off{opacity:.4}
+
+/* ===== Этап 2: «История» ===== */
+/* период — одной кнопкой в строке фильтров; люди — капсулы с именем; у края — затухание */
+.fchips{mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent);-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent)}
+.fchips.end{mask-image:none;-webkit-mask-image:none}
+.hfil{margin:4px 0 2px}
+.perbtn{flex:0 0 auto;height:32px;padding:0 10px 0 13px;border-radius:16px;display:inline-flex;align-items:center;gap:3px;background:#fff;color:#000;font-size:14px;font-weight:600;white-space:nowrap}
+.perbtn .ic{width:15px;height:15px;opacity:.6}
+.perbtn:active{transform:scale(.95)}
+.fav{flex:0 0 auto;width:auto;height:32px;border-radius:16px;padding:0 12px 0 9px;display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:500;white-space:nowrap;
+  background:rgba(255,255,255,.08);color:var(--t1);box-shadow:none}
+.fav i{width:9px;height:9px;border-radius:50%;background:var(--pc);flex:0 0 9px}
+.fav.on{background:var(--pc);color:#0a0a0a;box-shadow:none}
+.fav.on i{background:#0a0a0a;opacity:.35}
+.search{margin:0}
+.okmark{color:var(--ok);display:grid}
+/* «Расчёты»: лентой / по людям */
+.mview{margin:14px 0 4px}
+.mppl{margin-top:10px}
+.mppl .row b{font-size:16px;font-weight:500}
+.mppl .mtot{background:rgba(255,255,255,.05)}
+.mppl .mtot .nm{font-weight:600}
+.mppl .mtot b{font-size:18px}
+/* полоска дней: столбики шире, подписи читаются, подсказка по нажатию */
+.dwrap{position:relative}
+.dd{flex:0 0 24px;gap:5px}
+.dd i{width:12px;height:52px;border-radius:6px}
+.dd i:after{border-radius:6px}
+.dd span{font-size:11px;color:var(--t2)}
+.dd.mon{margin-left:8px}
+.dd.debt:not(.z) i:after{background:linear-gradient(#f0c46a,rgba(217,164,65,.5))}
+.dd.got:not(.z) i:after{background:linear-gradient(#7fd3a0,rgba(78,166,114,.45))}
+.dd.sel i{box-shadow:0 0 0 1.5px #fff}
+.dd.sel span{color:#fff;font-weight:600}
+#scrHist .tone-debt~.dstrip .dd:not(.z):not(.debt) i:after{background:linear-gradient(rgba(255,255,255,.9),rgba(255,255,255,.45))}
+.dtip{position:absolute;top:-6px;left:0;pointer-events:none;background:#fff;color:#000;border-radius:12px;padding:6px 10px;font-size:13px;white-space:nowrap;
+  opacity:0;transform:translateY(4px) scale(.96);transition:opacity .2s,transform .3s var(--spring);box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:3}
+.dtip b{display:block;font-size:12px;font-weight:600;color:#555}
+.dtip.on{opacity:1;transform:none}
+/* золото только у главного блока: у строк — цвет суммы */
+.debtor .amt{color:var(--debt)}
+.hero .lbl{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.herobtn{height:30px;font-size:13.5px;background:rgba(217,164,65,.16);color:#f0c46a}
+.hst .pill[data-settle-all]{background:rgba(217,164,65,.16);color:#f0c46a}
+/* «Новая смена»: невыбранные — обычные, у выбранных — галочка */
+.pp.pick.off{opacity:1}
+.pp.pick{position:relative}
+.pp.pick.on:after{content:'';position:absolute;top:-2px;right:-2px;width:20px;height:20px;border-radius:50%;background:#fff center/12px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");box-shadow:0 0 0 2px #000;animation:pop .3s var(--spring)}
+@keyframes pop{from{transform:scale(.3);opacity:0}}
+/* мелкий и бледный текст: не меньше 11 px, третий цвет ярче */
+:root{--t3:rgba(235,235,245,.56)}
+#nav .nt span{font-size:11px}
+.cal .cd.on em{font-size:10.5px}
+.tagp,.hc2 .pend,.p1,.chart .val{font-size:11px}
+.crew .more{font-size:11.5px}
