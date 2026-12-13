@@ -934,3 +934,7 @@ button:focus:not(:focus-visible),[role=button]:focus:not(:focus-visible){outline
 .it{text-align:center;margin-top:10px}
 .it b{display:block;font-size:calc(20px*var(--ts));font-weight:600}
 .it span{display:block;font-size:calc(14.5px*var(--ts));color:var(--t2);margin-top:8px;line-height:1.4}
+/* «Начали раньше?» — забыли нажать вовремя */
+button.startat{display:block;width:100%;padding:4px 0}
+.startat u{text-decoration:none;color:var(--t1);font-weight:500}
+.startfix{margin-top:6px}

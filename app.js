@@ -705,7 +705,7 @@ function liveCardHTML(l){
   return '<div class="card lcard '+(paused?'paused':'')+'" data-live="'+l.id+'">'+
     '<div class="ringbox" role="img" aria-label="Идёт смена">'+ring+'<div class="ringin" aria-hidden="true"><div class="clock num" data-clock>0:00:00</div>'+
       '<div class="k">к оплате <b data-due></b></div><div class="nx" data-next></div><div class="pz num" data-pz></div></div></div>'+
-    (locked?'':'<button class="pausebtn" data-pause>'+pauseBtnHTML(paused)+'</button>')+
+    (locked?'':'<button class="pausebtn" data-pause>'+pauseBtnHTML(paused)+'</button><button class="startat startfix" data-startfix>с '+tHM(Date.parse(l.started_at))+' · <u>начали раньше?</u></button>')+
     '<span class="cap">Кастомеры</span><div class="people">'+cs.map(id=>personHTML(l,id,'c')).join('')+
       (locked?'':'<button class="pp add" data-add="c" aria-label="Посадить кастомера"><div class="av">'+IC.plusL+'</div><div class="tm"></div></button>')+'</div>'+
     '<span class="cap">Операторы</span><div class="people">'+ws.map(id=>{ const lg=wLogOf(l), me=lg.filter(x=>x.id===id&&x.e).pop();
@@ -780,6 +780,8 @@ function putLive(row){
 function bindLiveCard(card){
   const id=card.dataset.live, L=()=>(S.live||[]).find(x=>x.id===id);
   card.querySelector('[data-attendance]').onclick=()=>liveAttendanceSheet(id);
+  const sf=card.querySelector('[data-startfix]'); if(sf) sf.onclick=()=>{ const l=L(); if(!l) return; haptic('tap'); const sh=openSheet({detent:'full'});
+    pickTime(sh,{title:'Когда начали',lead:EARLY_LEAD,value:Date.parse(l.started_at),ref:nowMs(),onPick:ms=>{ sh.close(true); moveStart(id,ms); }}); };
   const of=card.querySelector('[data-open-fin]'); if(of) of.onclick=()=>{ const l=L(); if(l) finishSheet(draftFromLive(l)); };
   const pb=card.querySelector('[data-pause]');
   // пауза ставится на экране сразу, сервер догоняет в фоне; не получилось — возвращаем как в базе и говорим об этом
@@ -866,6 +868,7 @@ function prevWeekSum(){
   const pe=new Date(Date.parse(today()+'T00:00Z')-7*864e5).toISOString().slice(0,10);   // те же дни, что прошли на этой неделе
   return S.shifts.filter(s=>s.work_date>=p&&s.work_date<=pe).reduce((a,s)=>a+(Number(s.total)||0),0);
 }
+const agoShort=ms=>{ const m=Math.max(1,Math.round((nowMs()-ms)/60000)); return m<60?m+' мин':Math.floor(m/60)+' ч'+(m%60?' '+m%60+' мин':''); };
 const agoText=ms=>{ const m=Math.max(0,Math.round((nowMs()-ms)/60000)); if(m<1) return 'только что'; if(m<60) return m+' мин назад'; const h=Math.round(m/60); if(h<24) return h+' '+plural(h,'час','часа','часов')+' назад'; const d=Math.round(h/24); return d+' '+plural(d,'день','дня','дней')+' назад'; };
 const stPill=s=>{ const st=shiftStatus(s), d=(s.custLinks||[]).reduce((a,l)=>a+due(l),0);
   return '<span class="st '+st+'">'+(st==='ok'?'рассчитано':st==='debt'?'долг '+m$(d):'без кастомеров')+'</span>'; };
@@ -1570,22 +1573,49 @@ function seatSheet(l){
 // Старт без ожидания: номер смены рождается на телефоне, карточка с таймером — сразу, сервер догоняет в фоне.
 // Не записалось — карточка убирается и сказано почему. Пауза, «Закончить» и люди ждут, пока запись дойдёт.
 const startP={};
-function beginShift(workers,custs){
-  const id=newId(), tmp={id:id,worker_ids:workers.slice(),customer_ids:(custs||[]).slice(),started_at:new Date(nowMs()).toISOString(),paused_at:null,finished_at:null,pause_sec:0,pause_log:[],discount:0};
+function beginShift(workers,custs,at){
+  const id=newId(), t0=Date.now(), tmp={id:id,worker_ids:workers.slice(),customer_ids:(custs||[]).slice(),started_at:new Date(at||nowMs()).toISOString(),paused_at:null,finished_at:null,pause_sec:0,pause_log:[],discount:0};
   putLive(tmp); afterStart(tmp);
   const p=startP[id]=(async()=>{
-    try{ const r=await sb.from('live_shifts').insert({id:id,worker_ids:workers}).select().single(); if(r.error) throw r.error;
+    try{ const r=await sb.from('live_shifts').insert(Object.assign({id:id,worker_ids:workers},at?{started_at:tmp.started_at}:{})).select().single(); if(r.error) throw r.error;
       putLive(Object.assign({},r.data,custs&&custs.length&&!(r.data.customer_ids||[]).length?{customer_ids:custs.slice()}:{})); }
     catch(e){ S.live=(S.live||[]).filter(x=>x.id!==id); delete startP[id]; renderNow(); renderAll(); fail(e,'Смена не началась'); return null; }
     let miss=0, last=null;
     for(const cid of custs||[]){ try{ const r=await sb.rpc('live_player',{p_id:id,p_customer:cid,p_action:'sit'}); if(r.data&&r.data.id) last=r.data; else miss++; }catch(e){ miss++; } }
     if(last) putLive(last); else if(custs&&custs.length){ const l=(S.live||[]).find(x=>x.id===id); if(l) putLive(Object.assign({},l,{customer_ids:[]})); }
+    // начали раньше: кто сел вместе со стартом, сидит с настоящего начала, а не с минуты нажатия
+    if(at){ const l=(S.live||[]).find(x=>x.id===id);
+      if(l){ const fx=log=>(Array.isArray(log)?log:[]).map(x=>Date.parse(x.s)>=t0-120e3?Object.assign({},x,{s:tmp.started_at}):x);
+        try{ const r=await sb.from('live_shifts').update({started_at:tmp.started_at,customer_log:fx(l.customer_log),worker_log:fx(l.worker_log)}).eq('id',id).select().single(); if(r.data) putLive(r.data); }catch(_){} } }
     delete startP[id]; renderNow(); tellNative(true);
     if(miss) toast('Смена идёт, но '+(miss>1?'кастомеры не сели':'кастомер не сел')+' — посади через «+»',true);
     return id;
   })();
   return {id:id,done:p};
 }
+// забыли нажать «Начать» вовремя — сдвинуть начало идущей смены; кто был с начала, сдвигается вместе с ним
+async function moveStart(lid,ms){
+  if(startP[lid] && !await startP[lid]) return;
+  const l=(S.live||[]).find(x=>x.id===lid); if(!l||l.finished_at||!liveReady()) return;
+  const old=Date.parse(l.started_at), now=nowMs();
+  if(ms>now-60e3) return toast('Начало должно быть раньше, чем сейчас',true);
+  if(now-ms>16*36e5) return toast('Не раньше чем 16 часов назад',true);
+  if(Math.abs(ms-old)<30e3) return;
+  if(ms>old){   // позже — только если с начала ещё ничего не происходило: ни перерывов, ни пересадок
+    const ev=pauseSpans(l.pause_log).map(p=>p.s).concat(...lLog(l).concat(wLogOf(l)).map(x=>[Math.abs(Date.parse(x.s)-old)<120e3?0:Date.parse(x.s),x.e?Date.parse(x.e):0])).filter(t=>t>0);
+    if(l.paused_at || ev.some(t=>t<=ms)) return toast('Позже не сдвинуть — после начала уже были перерывы или пересадки',true);
+  }
+  const iso=new Date(ms).toISOString(), mv=log=>(Array.isArray(log)?log:[]).map(x=>Math.abs(Date.parse(x.s)-old)<120e3?Object.assign({},x,{s:iso}):x);
+  const snap={started_at:l.started_at,customer_log:l.customer_log||[],worker_log:l.worker_log||[]};
+  const patch={started_at:iso,customer_log:mv(l.customer_log),worker_log:mv(l.worker_log)};
+  putLive(Object.assign({},l,patch)); haptic('ok'); renderNow(); tellNative(true);   // таймер прыгает сразу, база — следом
+  const {data,error}=await sb.from('live_shifts').update(patch).eq('id',lid).select().single();
+  if(error){ putLive(Object.assign({},l,snap)); renderNow(); tellNative(true); return fail(error,'Начало не сдвинулось'); }
+  putLive(data); renderNow(); tellNative(true);
+  offerUndo('Начало смены — '+tHM(ms),{onUndo:async()=>{ const r=await sb.from('live_shifts').update(snap).eq('id',lid).select().single();
+    if(r.error) return fail(r.error,'Не вернулось'); putLive(r.data); renderNow(); tellNative(true); }});
+}
+const EARLY_LEAD='Забыли нажать вовремя — выбери, когда на самом деле начали. Таймер и деньги посчитаются с этого времени.';
 async function quickStart(crew0){
   if(locked) return toast(ROMSG);
   const crew=Array.isArray(crew0)&&crew0.length?crew0:lastCrew(); if(!crew.length) return plusSheet();
@@ -1639,7 +1669,7 @@ function fanItems(){
 // «Новая смена»: люди выбираются один раз, а «Сейчас / Прошедшая» решает, что дальше
 function plusSheet(mode0){
   const fin=finishedLive()[0];
-  let mode=mode0||(fin?'past':'now'), selW=lastCrew(), selC=[], day=today(), ts=null, te=null, autoT=false;
+  let mode=mode0||(fin?'past':'now'), selW=lastCrew(), selC=[], day=today(), ts=null, te=null, autoT=false, early=null;
   const sh=openSheet({detent:mode==='past'?'full':'half',from:$('#plus'),onClose:()=>$('#plus').classList.remove('open')}); $('#plus').classList.add('open');
   sh.push({title:'Новая смена', render(b){
     const past=mode==='past';
@@ -1651,7 +1681,9 @@ function plusSheet(mode0){
       (past?'<span class="cap">Когда</span><div class="timepair three"><button data-day><span>День</span><b>'+(day===today()?'сегодня':dayText(day))+'</b></button>'+
           '<button data-t="s"><span>Начало</span><b class="num">'+(ts!=null?tHM(ts):'—')+'</b></button><button data-t="e"><span>Конец</span><b class="num">'+(te!=null?tHM(te)+(khParts(te).d!==day?' <em>+1</em>':''):'—')+'</b></button></div>'+
           '<button class="btn" data-next style="margin-top:18px">Дальше к итогу'+IC.chevR+'</button>'
-        :'<button class="btn" data-start style="margin-top:22px"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>Начать сейчас</button><div class="startat">начало в <span class="num" data-now></span></div>');
+        :'<button class="btn" data-start style="margin-top:22px"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l13-7.5z"/></svg>'+(early?'Начать с '+tHM(early):'Начать сейчас')+'</button>'+
+          (early?'<button class="startat" data-early>начали в <b class="num">'+tHM(early)+'</b>, '+agoShort(early)+' назад · <u>изменить</u></button>'
+                :'<button class="startat" data-early>начало в <span class="num" data-now></span> · <u>начали раньше?</u></button>'));
     b.querySelectorAll('[data-mode]').forEach(x=>x.onclick=()=>{ if(mode===x.dataset.mode) return; mode=x.dataset.mode; haptic('pick'); if(mode==='past') sh.set('full'); sh.top().render(); });
     const fb=b.querySelector('[data-fin]'); if(fb) fb.onclick=()=>{ sh.close(true); finishSheet(draftFromLive(fin)); };
     const tog=(arr,id)=>arr.includes(id)?arr.filter(x=>x!==id):arr.concat(id);
@@ -1659,13 +1691,15 @@ function plusSheet(mode0){
     b.querySelector('[data-kc]').onclick=e=>{ const p=e.target.closest('[data-pk]'); if(p){ haptic('soft'); selC=tog(selC,p.dataset.pk); sh.top().render(); return; }
       if(e.target.closest('[data-more]')) pickPeople('c',{customer_ids:selC},id=>{ if(!selC.includes(id)) selC.push(id); },sh); };
     if(!past){
-      const now=b.querySelector('[data-now]'); const tk=()=>{ now.textContent=tHM(nowMs()); }; tk(); const iv=setInterval(()=>{ if(!b.isConnected) return clearInterval(iv); tk(); },5000);
+      const now=b.querySelector('[data-now]'); if(now){ const tk=()=>{ now.textContent=tHM(nowMs()); }; tk(); const iv=setInterval(()=>{ if(!b.isConnected) return clearInterval(iv); tk(); },5000); }
+      b.querySelector('[data-early]').onclick=()=>{ haptic('tap'); sh.set('full'); pickTime(sh,{title:'Когда начали',lead:EARLY_LEAD,value:early||nowMs()-30*60e3,ref:nowMs(),onPick:ms=>{
+        if(ms>nowMs()-60e3){ early=null; return; } if(nowMs()-ms>16*36e5){ toast('Не раньше чем 16 часов назад',true); return; } early=ms; }}); };
       const st=b.querySelector('[data-start]'); st.disabled=!selW.length;
       st.onclick=async function(){
         if(!liveReady()) return;
         if(runningLive().length && !await ask('Уже идёт смена. Начать ещё одну параллельно?')) return;
         // сразу закрываем и показываем идущую смену; не запишется — карточка уйдёт и будет сказано, что не вышло
-        this.disabled=true; sh.close(true); beginShift(selW,selC);
+        this.disabled=true; sh.close(true); beginShift(selW,selC,early);
       };
       return;
     }
