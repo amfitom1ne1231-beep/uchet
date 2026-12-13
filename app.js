@@ -2,6 +2,8 @@
 'use strict';
 /* ======================= МЕЛОЧИ ======================= */
 const $=s=>document.querySelector(s);
+// широкое окно (Mac, планшет): «Сейчас» и «История» рядом, двумя колонками
+const wideMQ=matchMedia('(min-width:1100px)'), wide=()=>wideMQ.matches;
 /* единый набор тонких иконок (одна толщина линии, как SF Symbols) — вместо символов ✎ ⧉ ✕ ↺ ▶ › */
 const icon=(d,o)=>{ o=o||{}; const z=o.s||18; return '<svg class="ic" width="'+z+'" height="'+z+'" viewBox="0 0 24 24" fill="'+(o.fill?'currentColor':'none')+'" stroke="'+(o.fill?'none':'currentColor')+'" stroke-width="'+(o.w||1.9)+'" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>'; };
 // подсказка показывается один раз — потом жест уже знаком, и заголовки не учат
@@ -434,12 +436,13 @@ function swipeable(wrap,o){
 document.addEventListener('pointerdown',e=>{ if(openSwipe && !openSwipe.contains(e.target)) openSwipe._close(); },true);
 function longPress(el,fn){
   let t=null,x=0,y=0;
-  el.addEventListener('pointerdown',e=>{ x=e.clientX;y=e.clientY; t=setTimeout(()=>{ t=null; el._lp=true; haptic('hard'); fn(e); },460); });
+  el.addEventListener('pointerdown',e=>{ if(e.button) return; x=e.clientX;y=e.clientY; t=setTimeout(()=>{ t=null; el._lp=true; haptic('hard'); fn(e); },460); });
   const cancel=()=>{ if(t){ clearTimeout(t); t=null; } };
   el.addEventListener('pointermove',e=>{ if(Math.abs(e.clientX-x)>8||Math.abs(e.clientY-y)>8) cancel(); });
   el.addEventListener('pointerup',cancel); el.addEventListener('pointercancel',cancel);
   el.addEventListener('click',e=>{ if(el._lp){ el._lp=false; e.stopPropagation(); e.preventDefault(); } },true);
-  el.addEventListener('contextmenu',e=>e.preventDefault());
+  // правый клик мышкой (Mac) — то же меню, что долгое нажатие на телефоне
+  el.addEventListener('contextmenu',e=>{ e.preventDefault(); if(el._lp || !matchMedia('(hover:hover)').matches) return; cancel(); fn(e); });
 }
 // меню с размытием фона: карточка приподнимается, рядом действия
 function contextMenu(card,acts){
@@ -897,6 +900,12 @@ function bindDashboard(sc){
     w.querySelector('.face').onclick=()=>settleSheet(cid);
     w.querySelector('[data-prof]').onclick=e=>{ e.stopPropagation(); w._close(); profileSheet('c',cid); };
     swipeable(w,{ right:locked?null:()=>settleAll(cid,w), left:true });
+    longPress(w.querySelector('.face'),()=>{
+      const acts=[];
+      if(!locked){ acts.push({label:'Рассчитать',icon:'$',fn:()=>settleSheet(cid)}); acts.push({label:'Заплатил всё',icon:icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>',{s:16}),fn:()=>settleAll(cid,w)}); }
+      acts.push({label:'Профиль',icon:IC.chevR,fn:()=>profileSheet('c',cid)});
+      contextMenu(w.querySelector('.face'),acts);
+    });
   });
   sc.querySelectorAll('[data-settle-c]').forEach(b=>b.onclick=()=>settleSheet(b.dataset.settleC));
   sc.querySelectorAll('[data-settle-all]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); haptic('tap'); debtsSheet(); });
@@ -2576,7 +2585,7 @@ function aboutLevel(sh){
 // Таймер главный, а учёт выглядывает снизу: потянул вверх или нажал — развернулся; вниз — свернулся.
 let drawerUp=false;
 function renderDrawer(){
-  const dr=$('#drawer'), on=tab==='now' && (S.live||[]).length>0 && !booting;
+  const dr=$('#drawer'), on=(tab==='now'||wide()) && (S.live||[]).length>0 && !booting;
   dr.classList.toggle('show',on); $('#scrNow').classList.toggle('withdrawer',on);
   if(!on){ setDrawer(false,true); return; }
   const dl=debts(), tot=dl.reduce((a,x)=>a+x.total,0), wk=weekStats();
@@ -2690,7 +2699,8 @@ function renderAll(){
   document.body.classList.toggle('ro',locked);
   // удаленное, которое еще можно вернуть, при обновлении не всплывает
   if(hiddenIds.size){ S.shifts=S.shifts.filter(x=>!hiddenIds.has(x.id)); S.live=(S.live||[]).filter(x=>!hiddenIds.has(x.id)); }
-  if(tab==='now'){ renderNow(); dirtyScr.hist=true; }
+  if(wide()){ renderNow(); const q=$('#hq'); if(q && document.activeElement===q) dirtyScr.hist=true; else { renderHist(); dirtyScr.hist=false; } dirtyScr.now=false; }
+  else if(tab==='now'){ renderNow(); dirtyScr.hist=true; }
   else { const q=$('#hq'); if(q && document.activeElement===q) dirtyScr.hist=true; else renderHist(); dirtyScr.now=true; }
   renderOffbar(); updateBg();
   syncDock(); tellNative();
@@ -2769,6 +2779,70 @@ async function checkUpdate(){
     location.replace(location.pathname+'?v='+encodeURIComponent(m[1])+location.hash);
   }catch(e){}
 }
+/* ======================= MAC: КЛАВИШИ, ⌘K, НАВЕДЕНИЕ ======================= */
+// ⌘K — поиск по всему: люди, день (13.12), сумма (350), заметка; Enter — открыть первое
+function findAll(q){
+  q=q.trim().toLowerCase(); if(!q) return [];
+  const out=[], shRow=(x,why)=>({html:'<div class="mid"><div class="nm">'+esc(dayLabel(x.work_date))+(x.start_time?', '+hhmm(x.start_time)+'–'+tHM(shiftEndMs(x)):'')+'</div><div class="sm">'+esc(why)+'</div></div><div class="rt"><div class="sum">'+moneyHTML(x.total)+'</div></div>',fn:()=>shiftSheet(x.id)});
+  // люди
+  [['c',S.customers],['w',S.workers]].forEach(([k,list])=>list.forEach(p=>{
+    if(!String(p.name).toLowerCase().includes(q)) return;
+    const d=k==='c'?openMoney(p.id).due:0;
+    out.push({rank:(p.active===false?2:0)+(String(p.name).toLowerCase().startsWith(q)?0:1),html:avHTML(p.name,'s')+'<div class="mid"><div class="nm">'+esc(p.name)+'</div><div class="sm">'+(k==='c'?'кастомер':'оператор')+(p.active===false?' · в архиве':'')+'</div></div>'+(d>0.004?'<div class="rt"><div class="sum" style="color:var(--debt)">'+moneyHTML(d)+'</div></div>':''),fn:()=>profileSheet(k,p.id)});
+  }));
+  out.sort((a,b)=>a.rank-b.rank);
+  // день: «13», «13.12», «13.12.26», «13 дек»
+  let m=q.match(/^(\d{1,2})(?:[.\/ ](\d{1,2}|[а-яё]{3,}))?(?:[.\/ ](\d{2,4}))?$/), day='';
+  if(m){ const t=today(); let mo=m[2]?(/^\d+$/.test(m[2])?Number(m[2]):MON.findIndex(x=>m[2].startsWith(x.slice(0,3))||x.startsWith(m[2].slice(0,3)))+1):Number(t.slice(5,7));
+    let y=m[3]?Number(m[3].length===2?'20'+m[3]:m[3]):Number(t.slice(0,4));
+    if(mo>=1&&mo<=12&&Number(m[1])>=1&&Number(m[1])<=31){ day=y+'-'+String(mo).padStart(2,'0')+'-'+String(m[1]).padStart(2,'0'); if(!m[3]&&day>t) day=(y-1)+day.slice(4); } }
+  if(day) S.shifts.filter(x=>x.work_date===day).forEach(x=>out.push(shRow(x,'смена в этот день')));
+  // сумма
+  const v=Number(q.replace(/\s|\$/g,'').replace(',','.'));
+  if(q.replace(/[\s$.,]/g,'')!=='' && /^[\d\s.,$]+$/.test(q) && v>0){
+    S.shifts.filter(x=>Math.abs(Number(x.total)-v)<0.005 || (x.custLinks||[]).some(l=>Math.abs(l.amount-v)<0.005)).slice(0,15).forEach(x=>{ if(x.work_date!==day) out.push(shRow(x,Math.abs(Number(x.total)-v)<0.005?'сумма смены':'чья-то доля')); });
+    (S.payments||[]).filter(p=>!p.undone_at&&Math.abs(p.amount-v)<0.005).slice(0,10).forEach(p=>out.push({html:avHTML(cName(p.customer_id),'s')+'<div class="mid"><div class="nm">'+esc(cName(p.customer_id))+' заплатил</div><div class="sm">'+esc(dayText(payDay(p)))+'</div></div><div class="rt"><div class="sum" style="color:var(--ok)">+'+moneyHTML(p.amount)+'</div></div>',fn:()=>paymentSheet(p.id)}));
+  }
+  // заметки к сменам
+  if(q.length>=3 && !day) S.shifts.filter(x=>x.note&&String(x.note).toLowerCase().includes(q)).slice(0,10).forEach(x=>out.push(shRow(x,'в заметке: '+String(x.note).slice(0,40))));
+  return out.slice(0,40);
+}
+function searchAll(){
+  const sh=openSheet({detent:'full'});
+  sh.push({title:'Поиск', render(b){
+    b.innerHTML='<input data-fq type="search" placeholder="Имя, дата (13.12) или сумма" autocomplete="off"><div data-res style="margin-top:12px"></div>';
+    const inp=b.querySelector('[data-fq]'), out=b.querySelector('[data-res]'); let items=[], sel=0;
+    const go=x=>{ if(!x) return; haptic('tap'); sh.close(true); setTimeout(x.fn,200); };
+    const draw=()=>{ items=findAll(inp.value); sel=Math.min(sel,Math.max(0,items.length-1));
+      out.innerHTML=items.length?'<div class="list">'+items.map((x,i)=>'<button class="row'+(i===sel?' ksel':'')+'" data-r="'+i+'" style="width:100%;text-align:left">'+x.html+'</button>').join('')+'</div>'
+        :'<div class="note">'+(inp.value.trim()?'Ничего не нашлось':'Человек, день или сумма. ↑↓ — выбрать, Enter — открыть, Esc — закрыть.')+'</div>';
+      out.querySelectorAll('[data-r]').forEach(r=>r.onclick=()=>go(items[Number(r.dataset.r)])); };
+    inp.oninput=()=>{ sel=0; draw(); };
+    inp.onkeydown=e=>{
+      if(e.key==='Enter'){ e.preventDefault(); go(items[sel]); }
+      else if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); if(!items.length) return; sel=(sel+(e.key==='ArrowDown'?1:-1)+items.length)%items.length; draw(); const k=out.querySelector('.ksel'); if(k) k.scrollIntoView({block:'nearest'}); }
+    };
+    draw(); setTimeout(()=>inp.focus(),80);
+  }});
+}
+// N (или ⌘N) — новая смена, пробел — пауза, ⌘1/⌘2 — разделы, ⌘F — поиск в Истории, ⌘K — поиск по всему. Буквы — по месту клавиши, работает и в русской раскладке
+document.addEventListener('keydown',e=>{
+  if(e.isComposing||e.defaultPrevented||e.altKey) return;
+  const a=document.activeElement, typing=a&&(/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)||a.isContentEditable), mod=e.metaKey||e.ctrlKey, c=e.code;
+  if(mod&&c==='KeyK'){ e.preventDefault(); if(!sheets.length) searchAll(); return; }
+  if(typing || sheets.length || $('#menu').classList.contains('on')) return;
+  if(mod&&(c==='Digit1'||c==='Digit2')){ e.preventDefault(); goTab(c==='Digit1'?'now':'hist'); return; }
+  if(mod&&c==='KeyF'){ e.preventDefault(); if(tab!=='hist'&&!wide()) goTab('hist');
+    if(!searchOpen){ const sb_=$('#scrHist [data-srch]'); if(sb_) sb_.click(); } else { const q=$('#hq'); if(q) q.focus(); } return; }
+  if(c==='KeyN'&&!e.shiftKey){ e.preventDefault(); plusTap(); return; }
+  if(c==='Space'&&!mod&&!(a&&a.closest&&a.closest('button,[role=button]'))){ const pb=$('#scrNow [data-pause]'); if(pb&&(tab==='now'||wide())){ e.preventDefault(); pb.click(); } }
+});
+// подсказки при наведении мышкой: у значков без подписи — их название, у главных кнопок — клавиша
+if(matchMedia('(hover:hover)').matches){
+  $('#plus').title='Новая смена (N)'; $('#gear').title='Настройки';
+  document.querySelectorAll('#nav .nt').forEach(b=>b.title=b.dataset.tab==='now'?'Сейчас (⌘1)':'История (⌘2)');
+}
+wideMQ.addEventListener('change',()=>{ renderAll(); renderDrawer(); });
 // «Размер текста» в настройках iPhone: системный основной текст (17 px обычно) → множитель для всех надписей.
 // Только крупнее (на Mac системный текст 13 px — там всё как есть) и не больше чем в 1,3 раза, чтобы не ломалась раскладка.
 function textScale(){
@@ -2781,12 +2855,13 @@ textScale(); document.addEventListener('visibilitychange',()=>{ if(!document.hid
 // VoiceOver и клавиатура: всё, что нажимается, но сделано не кнопкой, — объявить кнопкой и пускать по Enter/пробелу
 const TAPS='[data-pk],[data-d],[data-q],[data-day]:not(.sub),[data-sh],[data-settle],[data-prof2],[data-o],[data-m],.keypad [data-k]';
 const NATIVE=/^(BUTTON|A|INPUT|TEXTAREA|SELECT|LABEL)$/;
-let a11yQ=0;
+let a11yQ=0; const HOVER=matchMedia('(hover:hover)').matches;
 function a11yPass(){
   a11yQ=0;
   const all=document.body.getElementsByTagName('*');
   for(let i=0;i<all.length;i++){
     const el=all[i];
+    if(HOVER && el.tagName==='BUTTON' && !el.title && el.getAttribute('aria-label') && !el.textContent.trim()) el.title=el.getAttribute('aria-label');
     if(NATIVE.test(el.tagName) || el.hasAttribute('role') || el.id==='scrim' || el.id==='menu') continue;
     // свой обработчик и внутри нет других кнопок — значит, это кнопка (а не список, который ловит нажатия детей)
     if((el.onclick && !el.querySelector('button,[role=button],'+TAPS)) || el.matches(TAPS)){ el.setAttribute('role','button'); el.tabIndex=0; }

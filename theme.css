@@ -859,3 +859,33 @@ button:focus:not(:focus-visible),[role=button]:focus:not(:focus-visible){outline
   .card,.swipe,.lastsh,.startcta,.week,.lcard,.list,.glass,.sheet,.pill,.fav,.perbtn{box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)!important}
   #bg{opacity:.6}
 }
+/* ===== Этап 5: Mac ===== */
+/* широкое окно: «Сейчас» и «История» рядом, каждая колонка листается сама; снизу — только «+» */
+@media (min-width:1100px){
+  :root{--cw:min(560px,calc(50vw - 36px))}
+  #scrNow,#scrHist{right:auto;width:var(--cw);padding-left:6px;padding-right:6px}
+  #scrNow{left:calc(50% - var(--cw) - 12px)}
+  #scrHist{left:calc(50% + 12px)}
+  .screen.off-l,.screen.off-r{transform:none;filter:none;opacity:1;pointer-events:auto}
+  #mini{display:none}
+  #nav{width:auto;padding:0 4px;background:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+  #nav .nt,#nav .ind{display:none}
+  #drawer{left:calc(50% - var(--cw) - 12px);right:auto;width:var(--cw)}
+  #gear{right:calc(50% - var(--cw) - 12px + 4px)}
+}
+/* мышка: строки и кнопки откликаются на наведение */
+@media (hover:hover) and (pointer:fine){
+  .row:hover,.swipe:hover .face,.lastsh:hover,.mrow:hover,.arow:hover,.debtor:hover{background-color:rgba(255,255,255,.05)}
+  .pill:hover,.fav:hover,.perbtn:hover,.srch:hover,.acts button:hover,.btn.sec:hover,#gear:hover,.segbig button:hover,.segmini button:hover{filter:brightness(1.25)}
+  .btn:not(.sec):hover,#plus:hover{filter:brightness(.92)}
+  #nav .nt:hover{color:var(--t2)}
+  .dd:hover i{box-shadow:0 0 0 1px rgba(255,255,255,.35)}
+  button,[role=button]{cursor:pointer}
+}
+/* ⌘K: выбранная стрелками строка */
+.row.ksel{background-color:rgba(255,255,255,.09)}
+/* меню по долгому нажатию / правому клику — список, а не плитки действий из панели смены */
+#menu .acts{display:block;margin:0}
+#menu .acts button{flex-direction:row;align-items:center;gap:12px;border-radius:0;background:none;padding:13px 16px;font-weight:400;color:var(--t1)}
+#menu .acts button.del{color:var(--live)}
+#menu .acts button:active{transform:none;background:rgba(255,255,255,.08)}
