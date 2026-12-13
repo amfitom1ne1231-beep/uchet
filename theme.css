@@ -889,3 +889,48 @@ button:focus:not(:focus-visible),[role=button]:focus:not(:focus-visible){outline
 #menu .acts button{flex-direction:row;align-items:center;gap:12px;border-radius:0;background:none;padding:13px 16px;font-weight:400;color:var(--t1)}
 #menu .acts button.del{color:var(--live)}
 #menu .acts button:active{transform:none;background:rgba(255,255,255,.08)}
+/* ===== Этап 6 ===== */
+/* привычка: «Обычно по пятницам начинаете около 23:00» */
+.habit{margin-top:12px}
+.habit .hplay{width:34px;height:34px;flex:0 0 34px;border-radius:50%;background:#fff;color:#000;display:grid;place-items:center}
+.habit .hplay .ic{width:15px;height:15px}
+/* полгода столбиками в сводке «Истории» */
+.hbtns{display:flex;gap:6px}
+.mchart{display:flex;align-items:flex-end;gap:8px;height:64px;margin:14px 0 2px}
+.mchart button{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px}
+.mchart i{display:block;width:100%;max-width:34px;height:var(--h);min-height:2px;border-radius:5px;background:rgba(255,255,255,.16);transition:height .5s var(--spring)}
+.mchart button.on i{background:linear-gradient(rgba(255,255,255,.95),rgba(255,255,255,.55))}
+.mchart span{font-size:calc(11px*min(var(--ts),1.12));color:var(--t3)}
+.mchart button.on span{color:#fff;font-weight:600}
+.mcmp{font-size:calc(13.5px*var(--ts));color:var(--t2);margin-top:6px}
+.mcmp b{font-weight:600;color:var(--t1)} .mcmp b.up{color:var(--ok)} .mcmp b.dn{color:var(--debt)}
+/* тепловая карта: 24 часа от полудня до полудня × 7 дней */
+.heat{display:grid;grid-template-columns:22px repeat(24,1fr);gap:2px;margin-top:14px;align-items:center}
+.heat i{display:block;aspect-ratio:1;border-radius:3px;background:rgba(255,255,255,.05);position:relative}
+.heat i:after{content:'';position:absolute;inset:0;border-radius:3px;background:var(--ok);opacity:var(--a)}
+.heat .hd{font-size:calc(11px*min(var(--ts),1.12));color:var(--t2)}
+.heat .hh{font-size:calc(9.5px*min(var(--ts),1.12));color:var(--t3);text-align:left;white-space:nowrap;overflow:visible}
+/* профиль: как обычно платит */
+.phabit{font-size:calc(13.5px*var(--ts));color:var(--t2);margin-top:4px}
+/* пустые экраны: что сделать дальше */
+.empty2{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:34px 20px 10px}
+.empty2 b{font-size:calc(17px*var(--ts));font-weight:600}
+.empty2 span{font-size:calc(14px*var(--ts));color:var(--t2);max-width:300px;line-height:1.35}
+.empty2 .btn{margin-top:12px;width:auto;padding-left:26px;padding-right:26px}
+/* знакомство: живые картинки жестов */
+.ia{height:120px;display:grid;place-items:center;margin-top:6px}
+.ib{position:relative;width:220px;height:56px}
+.ib.sw i{position:absolute;left:0;right:0;height:14px;border-radius:7px;background:rgba(255,255,255,.14)}
+.ib.sw i:nth-child(1){top:0}.ib.sw i:nth-child(2){top:21px;background:rgba(255,255,255,.3);animation:iaSw 2.4s var(--spring) infinite}.ib.sw i:nth-child(3){top:42px}
+@keyframes iaSw{0%,15%{transform:none}45%,70%{transform:translateX(70px)}100%{transform:none}}
+.ib.fan b{position:absolute;left:50%;bottom:0;width:44px;height:44px;margin-left:-22px;border-radius:50%;background:#fff;color:#000;display:grid;place-items:center;font-size:24px;font-weight:300}
+.ib.fan i{position:absolute;left:50%;bottom:8px;width:30px;height:30px;margin-left:-15px;border-radius:50%;background:rgba(255,255,255,.3);animation:iaFan 2.6s var(--spring) infinite}
+.ib.fan i:nth-child(1){--x:-62px;--y:-34px}.ib.fan i:nth-child(2){--x:0;--y:-58px}.ib.fan i:nth-child(3){--x:62px;--y:-34px}
+@keyframes iaFan{0%,20%{transform:none;opacity:0}45%,80%{transform:translate(var(--x),var(--y));opacity:1}100%{transform:none;opacity:0}}
+.ib.hold{width:180px;height:60px;border-radius:16px;background:rgba(255,255,255,.12);animation:iaHold 2.4s var(--spring) infinite}
+.ib.hold i{position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:rgba(255,255,255,.5);animation:iaTap 2.4s ease infinite}
+@keyframes iaHold{0%,30%{transform:none}50%,80%{transform:scale(1.06);box-shadow:0 12px 30px rgba(0,0,0,.5)}100%{transform:none}}
+@keyframes iaTap{0%{opacity:0;transform:scale(.6)}15%,60%{opacity:1;transform:scale(1)}80%,100%{opacity:0;transform:scale(1.4)}}
+.it{text-align:center;margin-top:10px}
+.it b{display:block;font-size:calc(20px*var(--ts));font-weight:600}
+.it span{display:block;font-size:calc(14.5px*var(--ts));color:var(--t2);margin-top:8px;line-height:1.4}

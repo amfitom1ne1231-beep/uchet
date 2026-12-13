@@ -152,6 +152,29 @@ function bindAttention(sc){
     else if(x.k==='nocust'){ if(x.id) editShift(x.id); else { histSeg='shifts'; histChip='none'; histPer='a'; histQ=''; goTab('hist'); renderHist(); } }
     else if(x.k==='acc'){ const s=settingsSheet(); accessLevel(s); } });
 }
+// привычка: в этот день недели за последние 8 недель смена была хотя бы 3 раза — когда обычно начинают и с кем.
+// Показываем за 2 часа до обычного начала и до часа после, только если смены сейчас нет.
+const WDF=['воскресеньям','понедельникам','вторникам','средам','четвергам','пятницам','субботам'];
+function habit(){
+  if(locked || curLive()) return null;
+  const now=nowMs(), p=khParts(now), wd=new Date(p.d+'T00:00Z').getUTCDay(), from=new Date(Date.parse(p.d+'T00:00Z')-56*864e5).toISOString().slice(0,10);
+  // ночь после полуночи — это ещё «вчерашний» вечер: время до 6 утра считаем как 24+
+  const mins=t=>{ const m=Number(t.slice(0,2))*60+Number(t.slice(3,5)); return m<360?m+1440:m; };
+  const nowM=mins(p.t), day=nowM>=1440?new Date(Date.parse(p.d+'T00:00Z')-864e5).getUTCDay():wd;
+  const sh=S.shifts.filter(x=>!x.pending&&x.start_time&&x.work_date>=from&&new Date(x.work_date+'T00:00Z').getUTCDay()===day);
+  if(sh.length<3) return null;
+  const st=sh.map(x=>mins(hhmm(x.start_time))).sort((a,b)=>a-b), med=st[Math.floor(st.length/2)];
+  if(nowM<med-120 || nowM>med+60) return null;
+  const cnt={}; sh.forEach(x=>(x.workerIds||[]).forEach(id=>cnt[id]=(cnt[id]||0)+1));
+  const crew=Object.keys(cnt).filter(id=>cnt[id]*2>=sh.length&&(S.workers.find(w=>w.id===id)||{}).active!==false).sort((a,b)=>cnt[b]-cnt[a]);
+  if(!crew.length) return null;
+  const m=med%1440, at=z2(Math.floor(m/60))+':'+z2(Math.round(m%60/5)*5%60);
+  return {crew:crew, text:'Обычно по '+WDF[day]+' начинаете около '+at, sub:'с '+crew.map(wName).join(' и ')+' · начать сейчас?'};
+}
+function habitHTML(){
+  const x=habit(); if(!x) return '';
+  return '<button class="arow sheen tone-money habit" data-habit style="'+sheenDelay()+'"><span class="hplay">'+IC.play+'</span><div class="mid"><div class="nm">'+esc(x.text)+'</div><div class="sm">'+esc(x.sub)+'</div></div></button>';
+}
 // «Сегодня» — одной живой строкой
 function todayHTML(){
   const t=today(), sh=S.shifts.filter(s=>s.work_date===t), sum=sh.reduce((a,s)=>a+(Number(s.total)||0),0), h=sh.reduce((a,s)=>a+s.hours,0);
@@ -228,8 +251,8 @@ function rollTo(el,to,fmt,D0){
   if(!el) return;
   const from=Number(el.dataset.v||to); el.dataset.v=to;
   if(reduce()||Math.abs(from-to)<0.005){ el.innerHTML=fmt(to); return; }
-  const t0=performance.now(), D=D0||450;
-  (function step(t){ const k=Math.min(1,(t-t0)/D), e=1-Math.pow(1-k,3);
+  const t0=performance.now(), D=D0||450, tok={}; el._roll=tok;
+  (function step(t){ if(el._roll!==tok) return; const k=Math.min(1,(t-t0)/D), e=1-Math.pow(1-k,3);
     el.innerHTML=fmt(from+(to-from)*e); if(k<1) requestAnimationFrame(step); })(t0);
 }
 
@@ -851,7 +874,7 @@ function dashboardHTML(inDrawer){
   const dl=debts(), tot=dl.reduce((a,x)=>a+x.total,0), hd=handDue(), wk=weekStats(), prev=prevWeekSum();
   const oldest=dl.length?Math.round((Date.parse(today()+'T00:00Z')-Date.parse(dl.map(x=>x.oldest).sort()[0]+'T00:00Z'))/864e5):0;
   const last=S.shifts.find(s=>!s.pending);
-  let h=inDrawer?'':'<div class="aurora '+(tot>0.004?'warm':'calm')+'"><i></i><i></i><i></i></div>';
+  let h='';
   // главное — долги
   if(tot>0.004){
     h+='<div class="hero"><div class="lbl">Должны'+(locked?'':'<button class="pill herobtn" data-settle-all>Рассчитать</button>')+'</div><div class="v" data-count="'+tot+'">'+moneyHTML(tot)+'</div>'+
@@ -861,7 +884,7 @@ function dashboardHTML(inDrawer){
   }
   if(!inDrawer) h+='<div class="ticker" data-ticker></div>'+attentionHTML();
   else h=tableDebtsHTML()+h;
-  if(!inDrawer) h+=myMoneyHTML();
+  if(!inDrawer) h+=habitHTML()+myMoneyHTML();
   if(tot>0.004){
     h+='<span class="cap">Кто должен</span>'+dl.map(d=>{
       const old=Math.round((Date.parse(today()+'T00:00Z')-Date.parse(d.oldest+'T00:00Z'))/864e5);
@@ -910,6 +933,7 @@ function bindDashboard(sc){
   sc.querySelectorAll('[data-settle-c]').forEach(b=>b.onclick=()=>settleSheet(b.dataset.settleC));
   sc.querySelectorAll('[data-settle-all]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); haptic('tap'); debtsSheet(); });
   bindAttention(sc);
+  const hb=sc.querySelector('[data-habit]'); if(hb) hb.onclick=()=>{ const x=habit(); if(x){ haptic('tap'); quickStart(x.crew); } };
   startTicker(sc);
   const ls=sc.querySelector('[data-last]'); if(ls) ls.onclick=()=>shiftSheet(ls.dataset.last,ls);
   // график: нажал на день — всплыла подсказка; второй раз — история этого дня
@@ -928,13 +952,27 @@ function bindDashboard(sc){
     tip.classList.remove('on'); void tip.offsetWidth; tip.classList.add('on');
   });
 }
+// 50: деньги поменялись (оплата, новая смена) — сумма перекатывается со старого значения и коротко вспыхивает:
+// уменьшилась — зелёным (долг тает), выросла — золотом. Ключ — чья это сумма, а не место на экране.
+const countMem={};
+function rollChanged(){
+  const seen={};
+  document.querySelectorAll('#app [data-count]').forEach(el=>{
+    const own=el.closest('[data-debtor],[data-pp],[data-live]'), base=(el.closest('.screen')||{}).id+'|'+(own?(own.dataset.debtor||own.dataset.pp||own.dataset.live):'')+'|'+el.className;
+    const n=seen[base]=(seen[base]||0)+1, key=base+'|'+n, v=Number(el.dataset.count), prev=countMem[key];
+    countMem[key]=v;
+    if(prev==null || Math.abs(prev-v)<0.005 || reduce()) return;
+    el.dataset.v=prev; rollTo(el,v,x=>moneyHTML(x),700);
+    el.animate&&el.animate([{textShadow:'0 0 0 transparent'},{textShadow:'0 0 18px '+(v<prev?'rgba(78,166,114,.9)':'rgba(217,164,65,.9)')},{textShadow:'0 0 0 transparent'}],{duration:900,easing:'ease-out'});
+  });
+}
 // живые «… назад» на главной
 setInterval(()=>{ document.querySelectorAll('[data-ago]').forEach(e=>e.textContent='закончилась '+agoText(Number(e.dataset.ago))); },30000);
 // появление: блоки по очереди всплывают, цифры набегают — при открытии экрана, не при каждом обновлении.
 // Когда всплыли — снимаем класс: элементы снова обычные (Safari иначе иногда их не дорисовывает).
 function rise(sc){
   if(reduce()) return;
-  const els=[...sc.children].filter(el=>!el.classList.contains('aurora'));
+  const els=[...sc.children];
   els.forEach((el,i)=>{ el.style.setProperty('--i',Math.min(i,10)); el.classList.remove('rise'); void el.offsetWidth; el.classList.add('rise'); });
   clearTimeout(sc._rise); sc._rise=setTimeout(()=>els.forEach(el=>el.classList.remove('rise')),1900);
   sc.querySelectorAll('[data-count]').forEach(el=>{ const v=Number(el.dataset.count); el.dataset.v=0; rollTo(el,v,x=>moneyHTML(x),900); });
@@ -1086,10 +1124,50 @@ function summaryHTML(R){
     e=sh.reduce((q,s)=>q+(s.custLinks||[]).reduce((z,l)=>z+due(l),0),0);
   }
   return '<div class="card hsum sheen '+(e>0.004?'tone-debt':'tone-money')+'" style="'+sheenDelay()+'">'+
-    '<div class="hst"><span>'+esc(title)+'</span><button class="pill" data-report>Отчёт</button></div>'+
+    '<div class="hst"><span>'+esc(title)+'</span><span class="hbtns">'+(!pid?'<button class="pill" data-heat>Когда играют</button>':'')+'<button class="pill" data-report>Отчёт</button></span></div>'+
     '<div class="hsv" data-count="'+c+'">'+moneyHTML(c)+'</div><div class="t2" style="font-size:calc(13.5px*var(--ts))">'+a+' · '+b+(pid&&isWorker(pid)?' · заработал':pid?' · принёс':'')+'</div>'+
+    (!pid?monthsHTML(R):'')+
     '<div class="hsr">'+(d!=null?'<div><span>получено</span><b style="color:var(--ok)">'+m$(d)+'</b></div>':'')+
       '<div><span>висит долгом</span><b style="color:'+(e>0.004?'var(--debt)':'var(--t2)')+'">'+m$(e)+'</b></div></div></div>';
+}
+// полгода столбиками и сравнение с прошлым месяцем (текущий — с тем же числом прошлого: честно, а не неполный с полным)
+function monthsHTML(R){
+  if(!R.from || R.from.slice(8)!=='01' || R.from.slice(0,7)!==R.to.slice(0,7)) return '';
+  const ym=R.from.slice(0,7), t=today(), y=Number(ym.slice(0,4)), m=Number(ym.slice(5,7));
+  const months=[]; for(let i=5;i>=0;i--) months.push(new Date(Date.UTC(y,m-1-i,1)).toISOString().slice(0,7));
+  const tot={}; S.shifts.forEach(x=>{ if(!x.pending) tot[x.work_date.slice(0,7)]=(tot[x.work_date.slice(0,7)]||0)+(Number(x.total)||0); });
+  if(months.slice(0,5).every(k=>!tot[k])) return '';
+  const mx=Math.max(1,...months.map(k=>tot[k]||0));
+  const prev=months[4], cur=t.slice(0,7)===ym, dn=Number(t.slice(8));
+  const prevSum=cur?S.shifts.filter(x=>!x.pending&&x.work_date.slice(0,7)===prev&&Number(x.work_date.slice(8))<=dn).reduce((a,x)=>a+(Number(x.total)||0),0):(tot[prev]||0);
+  const now=cur?S.shifts.filter(x=>!x.pending&&x.work_date.slice(0,7)===ym&&x.work_date<=t).reduce((a,x)=>a+(Number(x.total)||0),0):(tot[ym]||0);
+  const pm=MONGEN[Number(prev.slice(5,7))-1], than=cur?'чем к '+dn+' '+pm:pm;
+  let cmp='';
+  if(prevSum>0.004){ const pc=Math.round((now-prevSum)/prevSum*100);
+    cmp=Math.abs(pc)<1?'столько же, сколько '+(cur?'к '+dn+' '+pm:'в прошлом месяце'):'<b class="'+(pc>0?'up':'dn')+'">'+(pc>0?'на '+pc+'% больше':'на '+(-pc)+'% меньше')+'</b>, '+than; }
+  return '<div class="mchart">'+months.map(k=>{ const v=tot[k]||0;
+      return '<button data-mm="'+k+'" class="'+(k===ym?'on':'')+'" aria-label="'+MONFULL[Number(k.slice(5,7))-1]+': '+m$(v)+'"><i style="--h:'+(v?Math.max(6,v/mx*100):0)+'%"></i><span>'+MON[Number(k.slice(5,7))-1]+'</span></button>'; }).join('')+'</div>'+
+    (cmp?'<div class="mcmp">'+cmp+'</div>':'');
+}
+// тепловая карта: дни недели × часы за последние 3 месяца — в какие ночи стоит быть на месте
+function heatSheet(){
+  const sh=openSheet({detent:'half'});
+  sh.push({title:'Когда играют', render(b){
+    const from=new Date(Date.parse(today()+'T00:00Z')-91*864e5).toISOString().slice(0,10);
+    const G=Array.from({length:7},()=>new Array(24).fill(0)), HRS=[12,13,14,15,16,17,18,19,20,21,22,23,0,1,2,3,4,5,6,7,8,9,10,11];
+    let n=0;
+    S.shifts.filter(x=>!x.pending&&x.work_date>=from&&x.start_time).forEach(x=>{ n++;
+      const a=shiftStart(x), e=Math.min(shiftEndMs(x),a+24*36e5);   // смена не бывает длиннее суток — защита от кривой записи
+      for(let t=Math.floor(a/36e5)*36e5;t<e;t+=36e5){ const q=khParts(t+18e5); G[(new Date(q.d+'T00:00Z').getUTCDay()+6)%7][Number(q.t.slice(0,2))]++; } });
+    const mx=Math.max(1,...G.flat()), DN=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'], DF=['понедельник','вторник','среда','четверг','пятница','суббота','воскресенье'];
+    // самое людное окно: день и 3 часа подряд
+    let best=null; G.forEach((r,d)=>HRS.forEach((h,i)=>{ if(i>21) return; const v=r[h]+r[HRS[i+1]]+r[HRS[i+2]]; if(!best||v>best.v) best={v:v,d:d,h:h}; }));
+    b.innerHTML=n<3?'<div class="empty2"><b>Пока мало смен</b><span>Карта появится, когда за 3 месяца наберётся хотя бы три смены со временем начала.</span></div>':
+      '<div class="lead">За 3 месяца, '+n+' '+plural(n,'смена','смены','смен')+'. Чем ярче клетка, тем чаще в это время идёт смена.</div>'+
+      '<div class="heat"><span></span>'+HRS.map(h=>'<span class="hh">'+(h%3===0?h:'')+'</span>').join('')+
+      G.map((r,d)=>'<span class="hd">'+DN[d]+'</span>'+HRS.map(h=>'<i style="--a:'+(r[h]?(.15+.85*r[h]/mx).toFixed(2):0)+'" title="'+DF[d]+', '+z2(h)+':00 — '+r[h]+'"></i>').join('')).join('')+'</div>'+
+      (best&&best.v?'<div class="mcmp" style="margin-top:14px">Чаще всего: <b>'+(best.h<6?'ночь на '+['понедельник','вторник','среду','четверг','пятницу','субботу','воскресенье'][best.d]:DF[best.d])+', '+z2(best.h)+':00–'+z2((best.h+3)%24)+':00</b></div>':'');
+  }});
 }
 // «Расчёты»: сводка по деньгам, а не по сменам — сколько получили, сколько роздали вручную, сколько ещё висит
 function moneySummaryHTML(R,sh,pays){
@@ -1215,7 +1293,9 @@ function renderHist(){
     h+=summaryHTML(R)+dayStripHTML(R);
     if(histSeg==='money') h+='<div class="segmini mview"><button data-mv="feed" aria-pressed="'+(moneyView==='feed')+'">Лентой</button><button data-mv="people" aria-pressed="'+(moneyView==='people')+'">По людям</button></div>';
     const list=entries(R).filter(histMatch);
-    if(!list.length) h+='<div class="empty">'+(histQ||histChip?'Ничего не нашлось':histSeg==='shifts'?'Смен за этот период нет':'Расчётов за этот период нет')+'</div>';
+    if(!list.length) h+=histQ||histChip?'<div class="empty2"><b>Ничего не нашлось</b><span>'+(histQ?'По «'+esc(histQ)+'» за этот период ничего нет.':'С этим фильтром за этот период ничего нет.')+'</span><button class="btn sec" data-clearf>Показать всё</button></div>'
+      :histSeg==='shifts'?'<div class="empty2"><b>'+(histPer==='m'||histPer==='w'?'Пока ни одной смены — '+R.name:'В этот период смен не было')+'</b><span>'+(histPer==='m'||histPer==='w'?'Нажми «+» внизу — смена начнётся сразу, а здесь появится её запись.':'Выбери другой период кнопкой сверху.')+'</span>'+(locked||!(histPer==='m'||histPer==='w')?'':'<button class="btn sec" data-emptyplus>Начать смену</button>')+'</div>'
+      :'<div class="empty2"><b>Оплат пока нет — '+R.name+'</b><span>Когда кастомер рассчитается, оплата появится здесь лентой и по людям.</span></div>';
     if(histSeg==='shifts'){
       // по неделям: «3–9 ноя · 4 смены · 2 150 $ · долг 175 $»
       const wk={}, pid=chipPerson(); list.forEach(e=>{ const k=wkStart(e.date), t=wk[k]||(wk[k]={n:0,sum:0,debt:0}); t.n++; t.sum+=e.s.total; t.debt+=(e.s.custLinks||[]).filter(l=>!pid||l.id===pid).reduce((a,l)=>a+due(l),0); });
@@ -1250,6 +1330,8 @@ function renderHist(){
     setTimeout(()=>{ if(searchOpen) $('#hq').focus(); },360); };
   sc.querySelectorAll('[data-seg]').forEach(b=>b.onclick=()=>{ if(histSeg===b.dataset.seg) return; histSeg=b.dataset.seg; if(histSeg==='people'&&histChip.startsWith('p:')) histChip=''; if(histChip==='debt'||histChip==='none') histChip=histSeg==='shifts'?histChip:''; haptic('pick'); sc.scrollTop=0; renderHist(); rise(sc); });
   const pm=sc.querySelector('[data-perm]'); if(pm) pm.onclick=()=>{ haptic('tap'); periodMenu(); };
+  sc.querySelectorAll('[data-mm]').forEach(b=>b.onclick=()=>{ const k=b.dataset.mm; haptic('pick'); if(k===today().slice(0,7)) histPer='m'; else { histPer='c'; histFrom=k+'-01'; histTo=monthEnd(k); } histLimit=60; renderHist(); });
+  const ht=sc.querySelector('[data-heat]'); if(ht) ht.onclick=()=>{ haptic('tap'); heatSheet(); };
   sc.querySelectorAll('[data-mv]').forEach(b=>b.onclick=()=>{ if(moneyView===b.dataset.mv) return; moneyView=b.dataset.mv; haptic('pick'); renderHist(); rise(sc); });
   sc.querySelectorAll('[data-mp]').forEach(b=>b.onclick=()=>{ histChip='p:'+b.dataset.mp; moneyView='feed'; haptic('pick'); sc.scrollTop=0; renderHist(); });
   const fc=sc.querySelector('[data-fchips]'); if(fc){ const edge=()=>fc.classList.toggle('end',fc.scrollLeft+fc.clientWidth>=fc.scrollWidth-4); fc.onscroll=edge; edge();
@@ -1257,6 +1339,8 @@ function renderHist(){
   const hq=$('#hq'); hq.oninput=()=>{ histQ=hq.value; clearTimeout(hq._t); hq._t=setTimeout(()=>{ renderHist(); const n=$('#hq'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },250); };
   sc.querySelectorAll('[data-chip]').forEach(b=>b.onclick=()=>{ histChip=histChip===b.dataset.chip?'':b.dataset.chip; haptic('pick'); renderHist(); });
   const rp=sc.querySelector('[data-report]'); if(rp) rp.onclick=()=>sendReport(R);
+  const cf=sc.querySelector('[data-clearf]'); if(cf) cf.onclick=()=>{ haptic('tap'); histQ=''; histChip=''; searchOpen=false; renderHist(); };
+  const ep=sc.querySelector('[data-emptyplus]'); if(ep) ep.onclick=()=>{ haptic('tap'); plusTap(); };
   // нажал на день — над столбиком подсказка с суммой, список прокручивается к этому дню
   const dtip=sc.querySelector('[data-dtip]');
   sc.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>{ haptic('pick'); const d=b.dataset.jump, x=Number(b.dataset.v)||0;
@@ -1372,7 +1456,7 @@ function peopleHTML(R){
     '<div class="t2" style="font-size:calc(13.5px*var(--ts))">'+(!owe.length?'никто не должен':owe.length===rows.length?(rows.length>1?'все '+rows.length+' должны':'должен'):owe.length+' из '+rows.length+' '+plural(owe.length,'должен','должны','должны'))+' · '+Math.round(hrs/36e5)+' ч за '+R.name+'</div></div>'+
     '<div class="pills" style="margin:12px 0 10px">'+[['debt','Долг'],['hours','Больше сидел'],['brought','Больше принёс'],['away','Давно не был'],['name','А–Я']]
       .map(c=>'<button class="pill" data-sort="'+c[0]+'" aria-pressed="'+(pplSort===c[0])+'">'+c[1]+'</button>').join('')+'</div>';
-  if(!rows.length) return h+'<div class="empty">Никого не нашлось</div>';
+  if(!rows.length) return h+'<div class="empty2"><b>Никого не нашлось</b><span>За этот период никто не играл — выбери другой период кнопкой сверху.</span></div>';
   return h+rows.map(x=>{
     const debt=x.debt>0.004, old=debt?Math.round((Date.parse(today()+'T00:00Z')-Date.parse(x.oldest+'T00:00Z'))/864e5):0;
     return '<div class="swipe sheen" data-pp="'+x.id+'" style="'+sheenDelay()+'"><div class="under"><span class="r">Заплатил всё</span><span class="l"><button data-prof>Профиль</button></span></div>'+
@@ -1502,9 +1586,9 @@ function beginShift(workers,custs){
   })();
   return {id:id,done:p};
 }
-async function quickStart(){
+async function quickStart(crew0){
   if(locked) return toast(ROMSG);
-  const crew=lastCrew(); if(!crew.length) return plusSheet();
+  const crew=Array.isArray(crew0)&&crew0.length?crew0:lastCrew(); if(!crew.length) return plusSheet();
   if(!liveReady()) return;
   const {id:sid,done}=beginShift(crew,[]); const data={id:sid};
   // не записалась — «Отменить» больше не нужно
@@ -2228,6 +2312,14 @@ function drawFlow(f){
 
 /* ======================= ПРОФИЛЬ ЧЕЛОВЕКА ======================= */
 // Профиль: сколько сидел/работал и когда — плитки, календарь месяца, все посиделки со временем
+// сколько дней обычно проходит от смены до оплаты — по последним 20 оплатам; помогает решить, кому напомнить
+function payHabitHTML(cid){
+  const by={}; S.shifts.forEach(x=>by[x.id]=x.work_date);
+  const ds=[]; custPays(cid).forEach(p=>(p.alloc||[]).forEach(a=>{ if(by[a.shift_id]) ds.push(Math.max(0,Math.round((Date.parse(payDay(p)+'T00:00Z')-Date.parse(by[a.shift_id]+'T00:00Z'))/864e5))); }));
+  if(ds.length<3) return '';
+  const l=ds.slice(0,20).sort((a,b)=>a-b), med=l[Math.floor(l.length/2)];
+  return '<div class="phabit">'+(med===0?'обычно платит в тот же день':med===1?'обычно платит на следующий день':'обычно платит через '+med+' '+plural(med,'день','дня','дней'))+'</div>';
+}
 function profileSheet(k,id){
   const sh=openSheet({detent:'full'}); let per='m', ym=today().slice(0,7), pick=null;
   sh.push({title:k==='c'?cName(id):wName(id), live:true, render(b){
@@ -2236,7 +2328,7 @@ function profileSheet(k,id){
     const hrs=inP.reduce((a,x)=>a+x.ms,0), money=inP.reduce((a,x)=>a+x.amount,0);
     const tile=(v,l,cls)=>'<div class="tile'+(cls?' '+cls:'')+'"><b>'+v+'</b><span>'+l+'</span></div>';
     let h='<div class="phead">'+avHTML(k==='c'?cName(id):wName(id),'xl')+'<div><div class="t2" style="font-size:calc(13.5px*var(--ts))">'+(k==='c'?'кастомер':'оператор')+' · был '+lastSeen(all.length?all[0].s.work_date:null)+'</div>'+
-        (d?'<div class="pdebt">должен <b>'+m$(d.total)+'</b>'+(openMoney(id).paid>0.004?'<span class="t2" style="font-size:calc(13.5px*var(--ts))"> · выплачено '+m$(openMoney(id).paid)+' из '+m$(openMoney(id).charged)+'</span>':'')+'</div>':k==='c'?'<div class="pdebt ok">'+(advOf(id).total>0.004?'аванс <b>+'+m$(advOf(id).total)+'</b> — зачтётся в следующие смены':'долгов нет ✓')+'</div>':'<div class="pdebt ok">'+(w.tg_id?'Telegram привязан':'Telegram не привязан')+'</div>')+'</div></div>'+
+        (d?'<div class="pdebt">должен <b>'+m$(d.total)+'</b>'+(openMoney(id).paid>0.004?'<span class="t2" style="font-size:calc(13.5px*var(--ts))"> · выплачено '+m$(openMoney(id).paid)+' из '+m$(openMoney(id).charged)+'</span>':'')+'</div>':k==='c'?'<div class="pdebt ok">'+(advOf(id).total>0.004?'аванс <b>+'+m$(advOf(id).total)+'</b> — зачтётся в следующие смены':'долгов нет ✓')+'</div>'+(k==='c'?payHabitHTML(id):''):'<div class="pdebt ok">'+(w.tg_id?'Telegram привязан':'Telegram не привязан')+'</div>')+'</div></div>'+
       '<div class="segmini" style="margin-top:14px">'+[['w','Неделя'],['m','Месяц'],['a','Всё']].map(p=>'<button data-per="'+p[0]+'" aria-pressed="'+(per===p[0])+'">'+p[1]+'</button>').join('')+'</div>'+
       '<div class="tiles">'+tile(hrs1(hrs),'часов')+tile(inP.length,plural(inP.length,'смена','смены','смен'))+
         tile(m$(money),k==='c'?'принёс':'заработал')+(k==='c'?tile(d?m$(d.total):'0 $','долг',d?'warn':''):tile(inP.length?Math.round(hrs/36e5/inP.length*10)/10:0,'ч в среднем'))+'</div>'+
@@ -2285,6 +2377,7 @@ function settingsSheet(){
     const SI={w:['#5e8bff','<circle cx="12" cy="8" r="3.5"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/>'],c:['#34c77b','<circle cx="9" cy="8.5" r="3"/><circle cx="16.5" cy="9.5" r="2.5"/><path d="M3.5 19.5a5.5 5.5 0 0 1 11 0M14.5 14.6a4.5 4.5 0 0 1 6 4.9"/>'],
       acc:['#ff9f0a','<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>'],chats:['#2aabee','<path d="M21 4 3 11l6 2 2 6 3-4 5 4Z"/>'],hours:['#bf5af2','<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/>'],
       tariff:['#30b0c7','<path d="M12 3v18M16.5 7H10a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6H7"/>'],hand:['#ff6b5e','<path d="M7 17 17 7M8 7h9v9"/>'],exp:['#8e8e93','<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>'],
+      snd:['#ff375f','<path d="M5 10v4h3l4 4V6L8 10H5Z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/>'],help:['#0a84ff','<circle cx="12" cy="12" r="8"/><path d="M9.8 9.5a2.3 2.3 0 1 1 3.2 2.1c-.7.3-1 .8-1 1.5v.4M12 16.6v.1"/>'],
       iph:['#636366','<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>'],me:['#ffd60a','<circle cx="12" cy="9" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>'],about:['#8e8e93','<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>']};
     const row=(k,t,v)=>{ const i=SI[k]; return '<button class="row srow" data-lv="'+k+'" style="width:100%;text-align:left">'+(i?'<span class="si" style="--sc:'+i[0]+'"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+i[1]+'</svg></span>':'')+
       '<div class="mid"><div class="nm">'+t+'</div></div><span class="t2">'+(v==null?'':v)+'</span><span class="chev" aria-hidden="true">'+IC.chevR+'</span></button>'; };
@@ -2295,9 +2388,10 @@ function settingsSheet(){
       (isOwner?grp('Доступ')+'<div class="list plain">'+row('acc','Кто может открыть',pend?'<span class="dot live"></span> '+pend+' '+plural(pend,'запрос','запроса','запросов'):'')+row('chats','Чаты бота','')+row('hours','Журнал часов','')+'</div>':'')+
       grp('Деньги')+'<div class="list plain">'+row('tariff','Тариф','100 × 3, дальше 50')+(locked?'':row('hand','Ручные выдачи',(()=>{ const hd=handDue(), t=hd.kassa+Object.values(hd.w).reduce((q,v)=>q+v,0); return hd.any?m$(t):'0 $'; })()))+row('exp','Выгрузка','')+'</div>'+
       grp('Приложение')+'<div class="list plain">'+(TG&&canWrite?row('iph','Подключить iPhone',''):'')+
+      row('snd','Звук при записи',safeStorage.getItem('uchet.sound')==='1'?'вкл':'выкл')+row('help','Как пользоваться','')+
       row('me',user?(isOwner?'Владелец':'Можно править'):'Вход владельца',user&&!tgAccount(user)?esc(user.email||''):'')+row('about','Версия',vDate)+'</div>';
     b.querySelectorAll('[data-lv]').forEach(r=>r.onclick=()=>{ haptic('tap'); ({w:()=>peopleLevel(sh,'w'),c:()=>peopleLevel(sh,'c'),acc:()=>accessLevel(sh),chats:()=>chatsLevel(sh),hours:()=>hoursAccessLevel(sh),
-      tariff:()=>tariffLevel(sh),hand:()=>manualIssueLevel(sh),iph:()=>iphoneLevel(sh),exp:()=>exportLevel(sh),me:()=>meLevel(sh),about:()=>aboutLevel(sh)})[r.dataset.lv](); });
+      tariff:()=>tariffLevel(sh),hand:()=>manualIssueLevel(sh),iph:()=>iphoneLevel(sh),exp:()=>exportLevel(sh),me:()=>meLevel(sh),snd:()=>{ const on=safeStorage.getItem('uchet.sound')!=='1'; safeStorage.setItem('uchet.sound',on?'1':'0'); if(on) chime(); toast(on?'Звук включён — щелчок при каждой записи':'Звук выключен'); sh.top().render(); },help:()=>introSheet(),about:()=>aboutLevel(sh)})[r.dataset.lv](); });
   }});
   return sh;
 }
@@ -2703,7 +2797,7 @@ function renderAll(){
   else if(tab==='now'){ renderNow(); dirtyScr.hist=true; }
   else { const q=$('#hq'); if(q && document.activeElement===q) dirtyScr.hist=true; else renderHist(); dirtyScr.now=true; }
   renderOffbar(); updateBg();
-  syncDock(); tellNative();
+  syncDock(); tellNative(); rollChanged();
 }
 // внутри iPhone-приложения: сообщаем, что данные поменялись — оно обновит экран блокировки и виджеты
 let nativeT=null;
@@ -2767,6 +2861,7 @@ async function boot(){
     document.addEventListener('visibilitychange',()=>{ if(!document.hidden) scheduleReload(); });
   }
   subscribeOnce();
+  if(canWrite && !isOwner && !safeStorage.getItem('intro.v1') && !sheets.length) setTimeout(()=>{ if(!sheets.length) introSheet(); },1200);
   if(isOwner){ if(TG) sb.functions.invoke('tg-access',{body:{initData:TG.initData,owner:true}}).then(loadMembers).catch(function(){}); await loadMembers(); }
 }
 // GitHub Pages держит страницу в кэше до 10 минут, а Telegram на iPhone без сервис-воркера — проверяем версию сами
@@ -2779,6 +2874,22 @@ async function checkUpdate(){
     location.replace(location.pathname+'?v='+encodeURIComponent(m[1])+location.hash);
   }catch(e){}
 }
+/* ======================= ЗНАКОМСТВО С ЖЕСТАМИ ======================= */
+// новому оператору — один раз три экрана о жестах, которые иначе никто не находит; потом — в Настройках «Как пользоваться»
+function introSheet(){
+  const P=[
+    {t:'Смахни строку',s:'Смену или должника вправо — рассчитать сразу. Влево — ещё действия: у смены «Изменить» и «Удалить», у должника «Профиль». На Mac — правый клик.',a:'<div class="ia"><div class="ib sw"><i></i><i></i><i></i></div></div>'},
+    {t:'Подержи «+»',s:'Всплывут три кружка: «Как в прошлый раз», «Прошедшая» и «Рассчитать». Не отпуская, веди палец на нужный.',a:'<div class="ia"><div class="ib fan"><i></i><i></i><i></i><b>+</b></div></div>'},
+    {t:'Подержи карточку',s:'Долгое нажатие на смену — меню действий. На ленту времени в окне смены — кто когда пришёл и ушёл. На кружок человека в смене — его время.',a:'<div class="ia"><div class="ib hold"><i></i></div></div>'}];
+  let i=0; const sh=openSheet({detent:'half',onClose:()=>safeStorage.setItem('intro.v1','1')});
+  sh.push({title:'Как пользоваться', render(b){
+    const x=P[i];
+    b.innerHTML=x.a+'<div class="it"><b>'+x.t+'</b><span>'+x.s+'</span></div><div class="dots">'+P.map((_,k)=>'<i class="'+(k===i?'on':'')+'"></i>').join('')+'</div>'+
+      '<button class="btn" data-nx style="margin-top:18px">'+(i<P.length-1?'Дальше':'Понятно')+'</button>';
+    b.querySelector('[data-nx]').onclick=()=>{ haptic('tap'); if(i<P.length-1){ i++; sh.top().render(); } else sh.close(); };
+  }});
+}
+
 /* ======================= MAC: КЛАВИШИ, ⌘K, НАВЕДЕНИЕ ======================= */
 // ⌘K — поиск по всему: люди, день (13.12), сумма (350), заметка; Enter — открыть первое
 function findAll(q){

@@ -30,7 +30,19 @@ if(TG){
 // Отклик пальцу. Звуков нет — только вибрация.
 //   tap — нажатие, pick — щелчок барабана/листание, soft — сел/встал, hard — пауза,
 //   double — ползунок дошел до конца, ok / err / warn — итог действия
+// 59: щелчок при записи (смена началась, оплата записана) — если включён в Настройках; звук собирается на лету, без файлов
+let actx=null;
+function chime(){
+  try{
+    actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+    const t=actx.currentTime;
+    [[1046.5,0],[1568,.07]].forEach(([f,d])=>{ const o=actx.createOscillator(), g=actx.createGain(); o.type='sine'; o.frequency.value=f;
+      g.gain.setValueAtTime(0,t+d); g.gain.linearRampToValueAtTime(.07,t+d+.01); g.gain.exponentialRampToValueAtTime(.0001,t+d+.16);
+      o.connect(g).connect(actx.destination); o.start(t+d); o.stop(t+d+.2); });
+  }catch(e){}
+}
 function haptic(kind){
+  if(kind==='ok' && safeStorage.getItem('uchet.sound')==='1') chime();
   try{
     if(tgv('6.1')){
       const H=TG.HapticFeedback;
