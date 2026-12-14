@@ -267,7 +267,8 @@ function syncSheets(){
   // открыт черновик или ждет «Отменить» — Telegram переспросит перед закрытием
   if(tgv('6.2')) tgTry(()=> (sheets.some(x=>x.guard&&x.guard())||undoCur||queue.some(q=>!q.failed)) ? TG.enableClosingConfirmation() : TG.disableClosingConfirmation());
 }
-if(TG && tgv('6.1')) TG.BackButton.onClick(()=>{ const s=sheets[sheets.length-1]; if(!s) return; if(s.levels.length>1) s.pop(); else s.close(); });
+if(TG && tgv('6.1')) TG.BackButton.onClick(()=>{ const dlg=$('dialog.ask[open]'); if(dlg) return dlg.close();
+  const s=sheets[sheets.length-1]; if(!s) return; if(s.levels.length>1) s.pop(); else s.close(); });
 $('#scrim').onclick=()=>{ const s=sheets[sheets.length-1]; if(s) s.close(); };
 // Esc (Mac, клавиатура): закрыть меню, верхнюю панель (или шаг назад в ней), развёрнутую шторку
 document.addEventListener('keydown',e=>{
@@ -777,6 +778,38 @@ function putLive(row){
   const r=Object.assign({},row,{discount:Number(row.discount)||0});
   if(i>=0) S.live[i]=r; else S.live.push(r);
 }
+// И кнопка в итоге, и быстрое «Отменить» возвращают ту же смену.
+const returningLive=new Set();
+async function returnToLive(id,sh,confirmReturn){
+  if(returningLive.has(id)||!liveReady()) return;
+  returningLive.add(id);
+  try{
+    const l=S.live.find(x=>x.id===id);
+    if(confirmReturn && l && l.finished_at){
+      const msg='Вернуться к смене?\nВремя с '+tHM(Date.parse(l.finished_at))+' до текущего момента войдёт в оплату.'+
+        (sh.guard && sh.guard()?' Изменения в итоге не сохранятся.':'');
+      if(!await ask(msg,'Продолжить смену') || sh.closed) return;
+    }
+    if(undoCur && undoCur.finishId===id) finishUndo(true);
+    sh.el.inert=true;
+    if(l && l.finished_at){
+      const {data,error}=await sb.rpc('live_action',{p_id:id,p_action:'unfinish'});
+      if(error) throw error;
+      // Пустой ответ возможен, если смену уже вернули или записали с другого устройства.
+      if(data && data.id===id) putLive(data);
+      else await loadAll();
+    } else await loadAll();
+    const current=S.live.find(x=>x.id===id);
+    if(current && current.finished_at) return toast('Не удалось вернуть смену. Попробуйте ещё раз',true);
+    sh.close(true);
+    saveCache();
+    liveIdx=Math.max(0,liveRows().findIndex(x=>x.id===id));
+    renderNow(); tellNative(true);
+    if(!current) return toast('Смена больше не активна. Проверьте историю',true);
+    haptic('ok'); toast('Смена продолжается');
+  }catch(e){ fail(e,'Не удалось вернуть смену. Проверьте связь и повторите'); }
+  finally{ sh.el.inert=false; returningLive.delete(id); }
+}
 function bindLiveCard(card){
   const id=card.dataset.live, L=()=>(S.live||[]).find(x=>x.id===id);
   card.querySelector('[data-attendance]').onclick=()=>liveAttendanceSheet(id);
@@ -820,11 +853,7 @@ function bindLiveCard(card){
     const l=L(); if(!l) return renderNow();
     setTimeout(()=>{
       renderNow(); const fs=finishSheet(draftFromLive(l));
-      offerUndo('Смена закончена',{onUndo:async()=>{
-        fs.close(true);
-        let u; try{ u=await sb.rpc('live_action',{p_id:id,p_action:'unfinish'}); }catch(e){ u={error:e}; }
-        if(u.error) return fail(u.error,'Не получилось вернуть смену');
-        if(u.data&&u.data.id) putLive(u.data); haptic('ok'); renderNow(); }});
+      offerUndo('Смена закончена',{finishId:id,onUndo:()=>returnToLive(id,fs,false)});
     },reduce()?0:Math.max(0,260-(Date.now()-t0)));
   };
   card.querySelectorAll('[data-p]').forEach(function(b){
@@ -1911,11 +1940,7 @@ function finishLevel(sh,d,title){
       d.discount=v; T(); setTimeout(()=>{ if(me.el.isConnected) me.render(); },320); } };
     const note=b.querySelector('[data-note]'); note.oninput=()=>{ d.note=note.value; d.dirty=true; };
     b.querySelector('[data-save]').onclick=function(){ d.note=note.value; const v=Math.max(0,parseAmt(disc.value)); if(v!==d.discount){ d.discount=v; d.touched=true; } saveDraft(sh,d,this); };
-    const bk=b.querySelector('[data-back]'); if(bk) bk.onclick=async()=>{
-      const l=(S.live||[]).find(z=>z.id===d.liveId);
-      if(l&&l.finished_at && !await ask('Смена продолжится. Время с '+tHM(Date.parse(l.finished_at))+' до сейчас тоже пойдёт в оплату. Вернуться к смене?')) return;
-      const {data,error}=await sb.rpc('live_action',{p_id:d.liveId,p_action:'unfinish'}); if(error) return fail(error);
-      if(data&&data.id) putLive(data); haptic('ok'); sh.close(true); renderNow(); };
+    const bk=b.querySelector('[data-back]'); if(bk) bk.onclick=()=>returnToLive(d.liveId,sh,true);
     const dr=b.querySelector('[data-drop]'); if(dr) dr.onclick=()=>{
       const l=(S.live||[]).find(z=>z.id===d.liveId); if(!l) return;
       hiddenIds.add(l.id); S.live=S.live.filter(z=>z.id!==d.liveId); sh.close(true); renderNow(); haptic('warn');

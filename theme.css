@@ -105,6 +105,11 @@ body.ro #plus{opacity:.25;pointer-events:none}
 .btn.sec{background:var(--card2);color:var(--t1)} .btn.ghost{background:none;color:var(--t2);height:44px;font-weight:500;font-size:calc(15px*var(--ts))}
 .btn.red{background:none;color:var(--live);height:44px;font-weight:500;font-size:calc(15px*var(--ts))}
 .btn+.btn{margin-top:10px}
+.ask{margin:auto;width:min(360px,calc(100% - 32px));border:1px solid var(--line2);border-radius:22px;
+  background:var(--card);color:var(--t1);padding:20px;text-align:center}
+.ask::backdrop{background:rgba(0,0,0,.65)}
+.ask p{white-space:pre-line;overflow-wrap:anywhere;line-height:1.4;margin-bottom:18px}
+.ask .btn{min-height:48px;height:auto;padding:12px}
 .pill{height:34px;padding:0 14px;border-radius:17px;background:var(--card2);font-size:calc(14px*var(--ts));font-weight:500;white-space:nowrap}
 .pill[aria-pressed="true"]{background:#fff;color:#000}
 .pills{display:flex;gap:8px;overflow-x:auto;padding:2px 0}.pills::-webkit-scrollbar{display:none}

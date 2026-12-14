@@ -57,11 +57,23 @@ function haptic(kind){
     if(navigator.vibrate) navigator.vibrate(kind==='ok'?[8,40,14]:kind==='err'?[30,40,30]:kind==='double'?[12,60,18]:kind==='hard'?16:kind==='pick'?4:8);
   }catch(e){}
 }
-// confirm() в разных клиентах Telegram ведет себя по-разному — берем родное окно Telegram
-function ask(msg){
+// В WKWebView без WKUIDelegate обычный confirm() молча возвращает false.
+function ask(msg,action){
   return new Promise(function(res){
-    if(tgv('6.2')){ try{ TG.showConfirm(msg,ok=>res(!!ok)); return; }catch(e){} }
-    res(confirm(msg));
+    if(!action && tgv('6.2')){ try{ TG.showConfirm(msg,ok=>res(!!ok)); return; }catch(e){} }
+    const dlg=document.createElement('dialog');
+    if(!dlg.showModal) return res(confirm(msg));
+    dlg.className='ask'; dlg.setAttribute('aria-labelledby','ask-text');
+    dlg.innerHTML='<p id="ask-text"></p><button class="btn" data-confirm></button><button class="btn sec" autofocus>Отмена</button>';
+    dlg.querySelector('p').textContent=msg;
+    const ok=dlg.querySelector('[data-confirm]');
+    ok.textContent=action||'Подтвердить';
+    ok.onclick=()=>dlg.close('ok');
+    dlg.querySelector('.sec').onclick=()=>dlg.close();
+    dlg.onkeydown=e=>e.stopPropagation();
+    dlg.onclose=()=>{ dlg.remove(); res(dlg.returnValue==='ok'); };
+    document.body.appendChild(dlg);
+    dlg.showModal();
   });
 }
 
